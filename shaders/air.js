@@ -201,7 +201,7 @@ window.makeSky=uniforms=>{
    p.xy+=vec2(-.018,.011)*(h-.34)*(h+.56);
    vec3 b=bank(p);
    float f=bankCore(b,h);
-   if(f<-.215){ray+=max(stepLen,-f*.073);continue;}
+   if(f<-.187){ray+=stepLen+max(0.,-f-.187)*.074;continue;}
    vec3 ed=bank(vec3(p.xy*2.73+vec2(-.154,.099)*h+p.yx*vec2(.62,-.62),h*.82)+evolution);
    float micro=bank(vec3(p.xy*7.27+vec2(p.z*.19,-p.z*.35),h*1.36)+evolution*1.82).g;
    float a=f+.31*(ed.g-.5)+.174*(b.b-.5)+.132*(ed.b-.5)+.133*(micro-.5);
@@ -215,7 +215,7 @@ window.makeSky=uniforms=>{
     float illumination=sat(skyLight+.37*visibility+.20*rim+.45*(a-toward)+.41*(ed.g-.5)+.16*(micro-.5)-.069*rain);
     vec3 radiance=mix(shade,light,illumination);
     radiance+=light*silver*(.17+.41*rim)*(.24+.76*visibility)+flash;
-    float alpha=1.-exp(-thick*stepLen*117.);
+    float alpha=(1.-exp(-thick*stepLen*117.))*smoothstep(0.,.21,1.-float(i)/count);
     float extinction=alpha*trans;
     float mist=smoothstep(.27,1.13,t)*.86;
     sum+=extinction*mix(radiance,haze,mist);
