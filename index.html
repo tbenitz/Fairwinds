@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#082d3f">
+<title>Fairwinds · Florida Keys</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="water" aria-label="Live sailing scene. Drag to look around and scroll to zoom." tabindex="0"></canvas>
+<div id="hud">
+ <header>
+  <button id="brand" data-open="voyage" title="Choose a departure and destination">
+   <svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true"><path d="M25 2C20 14 13 24 3 33Q14 29 25 31Z" fill="#ffcd76"/><path d="M28 9Q41 19 45 34L28 31ZM2 36Q15 32 46 37L38 42Q23 38 11 42Z" fill="currentColor"/></svg>
+   <span><b>Fairwinds</b><small id="region">FLORIDA KEYS</small></span>
+  </button>
+  <div class="topActions">
+   <button id="weather" data-open="weather" class="glass" title="Weather and time"><i data-icon="sun"></i><span><b id="clock"></b><small id="source"></small></span></button>
+   <div class="glass tools">
+    <button data-open="camera" title="Camera views (C)" aria-label="Camera views"><i data-icon="camera"></i></button>
+    <button id="sound" title="Sound (M)" aria-label="Sound"><i data-icon="mute"></i></button>
+    <button data-open="settings" title="Settings & graphics review" aria-label="Settings and graphics review"><i data-icon="settings"></i></button>
+   </div>
+  </div>
+ </header>
+ <div id="toast" role="status"></div>
+ <section id="pilot" class="glass">
+  <button id="dial" aria-label="Helm and steering controls" data-open="helm"><svg viewBox="-80 -80 160 160"><g id="rose"></g><path d="M0-75L-5-64H5Z" fill="#ffce76"/><path d="M-10 39L0 31 10 39 0 36Z" fill="#ffce76"/></svg>
+   <strong><span id="knots">5.6</span><small>KNOTS</small></strong>
+  </button>
+  <div class="readings">
+   <div><label>HEADING</label><b id="heading"></b></div>
+   <div><label>WIND <i id="windArrow" data-icon="up"></i></label><b id="wind"></b></div>
+   <div><label>DEPTH</label><b id="depth"></b></div>
+  </div>
+ </section>
+ <nav class="glass" aria-label="Sailing controls">
+  <button id="auto" title="Toggle autopilot (P)"><i data-icon="wheel"></i><span>Autopilot</span><em></em></button>
+  <button data-open="helm" title="Sails & helm (S)"><i data-icon="sails"></i><span>Sails</span></button>
+  <button data-open="chart" title="Route chart (G)"><i data-icon="map"></i><span>Chart</span></button>
+  <div class="divider"></div>
+  <button id="pause" title="Pause or resume (Space)" aria-label="Pause or resume"><i data-icon="pause"></i></button>
+  <button id="rate" data-open="rate" title="Time acceleration"><span>1×</span><i data-icon="upSmall"></i></button>
+ </nav>
+ <button id="destination" class="glass" data-open="chart" aria-label="Open passage chart">
+  <span class="eyebrow"><i data-icon="pin"></i><span id="leg">DESTINATION</span><i data-icon="arrow"></i></span>
+  <strong id="dest"></strong><div class="progress"><div id="bar"></div></div><span class="between"><b id="miles"></b><span id="eta"></span></span>
+ </button>
+ <div id="steerPads"><button class="glass" data-turn="-1" aria-label="Turn to port">‹</button><button class="glass" data-turn="1" aria-label="Turn to starboard">›</button></div>
+ <div id="fps"></div>
+</div>
+<aside id="panel" hidden></aside>
+<div id="capture" hidden></div>
+<button id="restore" class="glass" hidden>Show controls</button>
+<div id="loading"><div><b>Fairwinds</b><p>Preparing the Florida Keys…</p><progress></progress></div></div>
+<script src="vendor/three.js"></script>
+<script src="src/simulation.js"></script>
+<script src="shaders/air.js"></script>
+<script src="shaders/sea.js"></script>
+<script src="src/life.js"></script>
+<script src="src/vessel.js"></script>
+<script src="src/coast.js"></script>
+<script src="src/world.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/interface.js"></script>
+<script src="src/chart.js"></script>
+<script src="quality/diagnostics.js"></script>
+<script src="src/main.js"></script>
+</body></html>

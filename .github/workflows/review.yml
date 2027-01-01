@@ -1,0 +1,79 @@
+name: Fairwinds visual checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this reviewed main revision to an existing Actions-based Pages site
+        type: boolean
+        default: false
+
+# A push or pull request only renders and tests the site.
+permissions:
+  contents: read
+
+concurrency:
+  group: fairwinds-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check source, assets and sailing model
+        run: |
+          for file in index.html vendor/three.js vendor/THREE-LICENSE.txt quality/review.html; do test -s "$file"; done
+          for file in src/*.js shaders/*.js tests/*.cjs quality/*.js tools/*.cjs; do node --check "$file"; done
+          node --test tests/simulation.cjs
+      - name: Install isolated browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/fw-tools" --no-fund --no-audit --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/fw-tools/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Render all 15 review scenes offline
+        env:
+          NODE_PATH: ${{ runner.temp }}/fw-tools/node_modules
+        run: node tests/review.cjs
+      - name: Attach captures, performance measurements and comparisons
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: fairwinds-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: review-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stage the reviewed game
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        run: |
+          mkdir public
+          cp -r index.html src shaders vendor public/
+          mkdir public/quality
+          cp quality/*.js quality/*.json quality/review.html public/quality/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        with:
+          path: public
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: review
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy approved site
+        id: deployment
+        uses: actions/deploy-pages@v4

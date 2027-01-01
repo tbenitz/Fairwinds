@@ -1,0 +1,71 @@
+[
+  [
+    "Does the water look real?",
+    "Does it look too flat?",
+    "Does it look too shiny?",
+    "Can you see enough movement?",
+    "Does the water look like plastic?",
+    "Can you see the bottom in shallow areas?",
+    "Does the water gradually get darker?",
+    "Do the waves look repetitive?",
+    "Does the foam look natural?",
+    "Does the sunlight reflect realistically?"
+  ],
+  [
+    "Can you see the wood grain?",
+    "Does the wood look too smooth?",
+    "Can you see individual deck boards?",
+    "Does wet wood look different from dry wood?",
+    "Does the metal look metallic?",
+    "Can you see the individual rope fibers?",
+    "Does the sail look like actual fabric?",
+    "Does anything look like a basic shape?",
+    "Are the textures blurry when you get close?"
+  ],
+  [
+    "Does the beach look like actual sand?",
+    "Can you see individual rocks?",
+    "Are the rocks too repetitive?",
+    "Does water move around the rocks naturally?",
+    "Does the shoreline look too straight?",
+    "Does the vegetation look real?",
+    "Are there enough small environmental details?",
+    "Does the land look empty?",
+    "Can you see floating or disconnected objects?"
+  ],
+  [
+    "Do the clouds look three-dimensional?",
+    "Do the clouds move naturally?",
+    "Does the sky look too blue?",
+    "Do the clouds look repetitive?",
+    "Can you see shadows from the clouds?",
+    "Does the horizon look natural?",
+    "Does the sunlight look believable?"
+  ],
+  [
+    "Is nighttime too dark?",
+    "Is nighttime too bright?",
+    "Does the moon look realistic?",
+    "Can you see moonlight on the ocean?",
+    "Do distant cities look convincing?",
+    "Do the stars look natural?",
+    "Does the transition from day to night feel smooth?"
+  ],
+  [
+    "Does the boat feel like it is floating?",
+    "Does the boat move too much?",
+    "Does the boat feel too stiff?",
+    "Do the sails react to the wind?",
+    "Do waves affect the boat naturally?",
+    "Does the wake follow the boat correctly?",
+    "Does the camera make you uncomfortable?"
+  ],
+  [
+    "Does the game feel smooth?",
+    "Does it stutter when turning?",
+    "Do objects disappear when approaching them?",
+    "Does the game slow down near ports?",
+    "Does the game slow down during storms?",
+    "Does performance get worse over time?"
+  ]
+]
