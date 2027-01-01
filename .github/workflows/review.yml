@@ -35,12 +35,12 @@ jobs:
         run: |
           for file in index.html vendor/three.js vendor/THREE-LICENSE.txt quality/review.html; do test -s "$file"; done
           for file in src/*.js shaders/*.js tests/*.cjs quality/*.js tools/*.cjs; do node --check "$file"; done
-          node --test tests/simulation.cjs
+          node --test tests/simulation.cjs tests/surf.cjs
       - name: Install isolated browser test tools
         run: |
           npm install --prefix "$RUNNER_TEMP/fw-tools" --no-fund --no-audit --no-package-lock playwright@1.62.1
           "$RUNNER_TEMP/fw-tools/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Render all 15 review scenes offline
+      - name: Render all 17 review scenes offline
         env:
           NODE_PATH: ${{ runner.temp }}/fw-tools/node_modules
         run: node tests/review.cjs
@@ -58,6 +58,7 @@ jobs:
           mkdir public
           cp -r index.html src shaders vendor public/
           mkdir public/quality
+          cp -r quality/previous public/quality/
           cp quality/*.js quality/*.json quality/review.html public/quality/
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'

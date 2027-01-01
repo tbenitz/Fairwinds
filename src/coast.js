@@ -13,8 +13,166 @@
     return .992+.024*sin(3*a)+.013*sin(8*a)+.008*sin(17*a)+.004*sin(33*a);
   };
 
+  // Seamless limestone atlas. R = eroded macro relief; G = fracture distance;
+  // B = pitted grain; A = colonies of small encrusting shells.
+  function reliefMap(){
+    const n=512,r=rand(781534),bytes=new Uint8Array(4*n*n),relief=new Float32Array(n*n),fines=new Float32Array(n*n);
+    const byte=v=>min(255,max(0,floor(v*255+.5)));
+    for(let k=0;k<=7;k++){
+      const s=4<<k,grid=Float32Array.from({length:s*s},()=>r()-.5),w=.63**k;
+      for(let y=0;y<n;y++){
+        const fy=y*s/n,iz=floor(fy),a=iz*s,b=((iz+1)%s)*s,py=fy-iz,v=py*py*(3-2*py);
+        for(let x=0;x<n;x++){
+          const fx=x*s/n,ix=floor(fx),jx=(ix+1)%s,px=fx-ix,u=px*px*(3-2*px);
+          const value=(grid[a+ix]*(1-u)+grid[a+jx]*u)*(1-v)+(grid[b+ix]*(1-u)+grid[b+jx]*u)*v;
+          relief[y*n+x]+=value*w;
+          if(k>=4)fines[y*n+x]+=value*(.81**(k-4));
+        }
+      }
+    }
+    const m=7,sites=Float32Array.from({length:2*m*m},()=>r()*.88+.06);
+    for(let i=0;i<relief.length;i++){
+      const x=i%n,z=floor(i/n),w=relief[i],v=fines[i];
+      const a=x*m/n+.27*w+.024*v,b=z*m/n+.28*relief[(i+178)%relief.length]+.021*v;
+      let d=99,e=99;
+      for(let j=floor(b)-1;j<=floor(b)+1;j++){
+        for(let k=floor(a)-1;k<=floor(a)+1;k++){
+          const h=2*((j+m)%m*m+(k+m)%m),q=(a-k-sites[h])**2+(b-j-sites[h+1])**2;
+          if(q<d){e=d;d=q}else if(q<e)e=q;
+        }
+      }
+      bytes[4*i]=byte(.53+.63*w);
+      bytes[4*i+1]=byte(Math.sqrt(e)-Math.sqrt(d));
+      bytes[4*i+2]=byte(.52+v*.54+(r()-.5)*.33);
+    }
+    for(let i=0;i<460;i++){
+      const cx=r()*n,cy=r()*n,rad=4+12*r();
+      for(let q=0;q<26;q++){
+        const x=floor(cx+(r()-.5)*rad*2),y=floor(cy+(r()-.5)*rad*2),s=1.3+2.8*r();
+        for(let j=-4;j<=4;j++)for(let k=-4;k<=4;k++){
+          const d= Math.sqrt(j*j+k*k)/s;
+          if(d>1)continue;
+          const at=4*(((y+j+n)%n)*n+(x+k+n)%n)+3;
+          bytes[at]=byte(.13+.87*max(0,1-abs(d-.64)*2.5)*(.7-.08*j));
+        }
+      }
+    }
+    const t=new T.DataTexture(bytes,n,n,T.RGBAFormat);
+    t.wrapS=t.wrapT=T.RepeatWrapping;t.minFilter=T.LinearMipmapLinearFilter;
+    t.magFilter=T.LinearFilter;t.generateMipmaps=true;t.needsUpdate=true;
+    return t;
+  }
+  const coastLight=`
+    varying vec3 shoreCoord;
+    varying vec2 localXZ;
+    uniform highp sampler2D mineral;
+    uniform vec3 shoreBreeze;
+    uniform int shadowCount;
+    uniform vec3 rockBase[24];
+    uniform vec2 coastOrigin;
+    vec4 stoneAt(vec3 p,vec3 weight){
+      return texture2D(mineral,p.zy)*weight.x+
+             texture2D(mineral,p.xz)*weight.y+
+             texture2D(mineral,p.xy)*weight.z;
+    }
+    float comp(float v){return clamp(v,0.,1.);}
+    // Screen derivatives of the island's detail field let scan-sized features
+    // shade continuously across triangle edges without another normal atlas.
+    vec3 roughSurface(vec3 pos,vec3 n,float h,float amount){
+      vec3 x=dFdx(-pos),y=dFdy(-pos);
+      vec3 a=cross(y,n),b=cross(n,x);float det=dot(x,a);
+      vec3 g=(dFdx(h)*a+dFdy(h)*b)*sign(det);
+      float len=max(.0000001,abs(det)+.61*amount*length(g));
+      return normalize(n-amount*g/len);
+    }
+  `;
+  const shoreShader=`
+    float surfaceKind=floor(vMapUv.x*4.)+4.*(3.-floor(vMapUv.y*4.));
+    float dCam=length(vViewPosition);
+    vec3 p=shoreCoord;
+    float seaGloss=0.;
+    if(surfaceKind==11.&&dCam<230.){
+      vec3 faceted=normalize(cross(dFdx(-vViewPosition),dFdy(-vViewPosition)));
+      normal=normalize(mix(normal,faceted,.19));
+      vec3 wn=inverseTransformDirection(normal,viewMatrix);
+      vec3 weight=wn*wn;weight*=weight;weight/=max(.00001,dot(weight,vec3(1.)));
+      vec3 q=p+vec3(p.z*.23,p.x*.077+p.z*.16,-p.x*.28);
+      vec4 base=stoneAt(q*.382,weight);
+      vec4 middle=stoneAt(q*1.21+base.r*.071,weight);
+      vec4 fine=stoneAt(q*3.04,weight);
+      float strat=p.y*29.+p.x*.75+p.z*1.79+base.r*12.+middle.r*3.+fine.b*1.2;
+      float strata=pow(max(0.,cos(strat)),7.);
+      float line=(1.-smoothstep(.008,.095,base.g))*(.72+.22*middle.b);
+      float crack=(1.-smoothstep(.006,.081,middle.g))*.63;
+      float pores=(1.-smoothstep(.06,.255,middle.b))*.78;
+      vec4 speck=texture2D(mineral,(q.xz+vec2(q.y*.49,-q.y*.83))*9.09);
+      float grain=(fine.b-.5)*.74+(middle.b-.5)*.52+(speck.b-.5)*.68;
+      float facing=comp(.45+.65*wn.y);
+      float h=base.r*.43+middle.r*.26+.09*grain-.057*strata-.21*line-.07*crack-.04*pores;
+      float lichen=smoothstep(.49,.72,base.r+.26*(middle.b-.5))*.87;
+      float waterMark=p.y+(.5-middle.r)*.28+(.5-base.b)*.13;
+      float splash=sin(shoreBreeze.z*1.32+dot(p.xz,vec2(.95,.48)))*.048;
+      float wet=1.-smoothstep(.14,.32,waterMark+splash);
+      float shell=comp((1.-smoothstep(.22,.62,waterMark))*smoothstep(-.14,.11,waterMark))*middle.a*smoothstep(.24,.53,base.r);
+      normal=roughSurface(vViewPosition,normal,h+shell*.064,.068*(1.-smoothstep(20.,72.,dCam)));
+      vec3 limestone=mix(vec3(.39,.375,.362),vec3(.88,.807,.656),smoothstep(.05,.88,middle.r));
+      limestone*=.49+base.r*.76+.63*grain;
+      limestone*=vec3(.136)+1.24*vColor.rgb;
+      limestone*=.39+.62*facing;
+      limestone=mix(limestone,vec3(.19,.226,.101)*(.56+1.1*fine.b),lichen*.71);
+      limestone*=max(.036,1.-.71*line-.49*crack-.93*pores);
+      limestone*=.69+.47*middle.r-.24*strata;
+      limestone*=mix(vec3(1.),vec3(.22,.27,.245),wet);
+      limestone+=shell*vec3(.61,.54,.418);
+      limestone*=.62+.38*smoothstep(-.04,.21,p.y);
+      diffuseColor.rgb=limestone;
+      seaGloss=wet*.62;
+    }else if(surfaceKind==10.&&dCam<260.){
+      vec4 beach=texture2D(mineral,p.xz*.11);
+      vec4 st=texture2D(mineral,p.xz*.66);
+      vec4 grain=texture2D(mineral,p.xz*2.17);
+      float wet=1.-smoothstep(.13,.49,p.y+.24*(beach.r-.5)+.13*(st.r-.5));
+      float wrinkle=.5+.5*sin(p.x*6.8+p.z*16.8+beach.r*14.+st.r*3.);
+      float tide=1.-smoothstep(.02,.23,abs(p.y-.62+.41*(beach.r-.5)));
+      float drift=comp((.68-st.r)*1.5)*tide;
+      vec3 sand=mix(vec3(.815,.704,.478),vec3(.317,.225,.119),.82*wet);
+      sand*=.77+.21*beach.r+.2*st.r+.17*(st.b-.5)+.22*(grain.b-.5)+.042*wrinkle;
+      sand*=1.-.75*drift;
+      sand*=1.-smoothstep(.64,1.31,p.y)*(.28+beach.r*.54);
+      sand=mix(sand,vec3(.36,.338,.175),smoothstep(1.16,2.12,p.y+.54*(beach.b-.5))*.8);
+      if(p.y<1.3&&dCam<98.){
+        vec2 at=localXZ+coastOrigin;
+        float contact=10.;
+        for(int j=0;j<24;j++){
+          if(j>=shadowCount)break;
+          vec3 rock=rockBase[j];
+          contact=min(contact,length(at-rock.xy)/max(.1,rock.z));
+        }
+        sand*=.34+.66*smoothstep(.64,1.73,contact+st.r*.16);
+      }
+      diffuseColor.rgb=sand;
+      normal=roughSurface(vViewPosition,normal,st.r*.25+grain.b*.14+wrinkle*.15,.018);
+      seaGloss=.32*wet;
+    }else if(surfaceKind==8.||surfaceKind==14.||surfaceKind==9.){
+      vec4 shrub=texture2D(mineral,p.xz*.19+p.y*.13);
+      float leafy=.85+.56*shrub.r+.25*shrub.b;
+      diffuseColor.rgb*=leafy;
+      diffuseColor.rgb*=mix(vec3(.54,.56,.49),vec3(1.13,1.09,1.03),smoothstep(1.3,4.6,p.y+shrub.r));
+      diffuseColor.rgb*=vec3(1.22,.96,.78);
+    }
+  `;
+  const sheen=`
+    #if NUM_DIR_LIGHTS > 0
+      if(seaGloss>0.){
+        vec3 v=normalize(vViewPosition),l=directionalLights[0].direction;
+        float fr=pow(1.-max(dot(normal,v),0.),4.);
+        float shine=pow(max(dot(normal,normalize(v+l)),0.),36.);
+        outgoingLight+=seaGloss*(directionalLights[0].color*.084*shine+vec3(.014,.026,.039)*(.2+fr));
+      }
+    #endif
+  `;
   // A single local 2K atlas, drawn once, amortizes material changes across the port.
-  function materials(breeze){
+  function materials(breeze,stoneMap,contacts){
     const r=rand(376872), canvas=document.createElement('canvas');
     canvas.width=canvas.height=2048;
     const c=canvas.getContext('2d',{willReadFrequently:true});
@@ -86,12 +244,12 @@
     for(let idx of [8,14]){
       tile(idx);
       for(let j=0;j<160;j++){
-        const a=tau*r(),q=Math.sqrt(r()),x=256+206*cos(a)*q,y=256+191*sin(a)*q;
-        const l=69+(1-y/512)*135+42*r();
+        const a=tau*r(),q=Math.sqrt(r()),x=256+209*cos(a)*q,y=256+186*sin(a)*q*(.93+.169*sin(6.12*a));
+        const l=80+(1-y/512)*122+57*r();
         for(let k=0;k<34;k++){
-          const t=r()*tau,s=r()*39,v=floor(min(251,l+(r()-.3)*78));
+          const t=r()*tau,s=r()*38,v=floor(min(251,l+(r()-.32)*129));
           c.fillStyle='rgb('+v+','+min(255,v+8)+','+v+')';c.beginPath();
-          c.ellipse(x+cos(t)*s,y+sin(t)*s,idx===8?14:8,idx===8?8:4,t,0,tau);c.fill();
+          c.ellipse(x+cos(t)*s,y+sin(t)*s,idx===8?14:9,idx===8?6:4,t,0,tau);c.fill();
         }
       }
     }
@@ -133,15 +291,21 @@
     const surface=new T.MeshLambertMaterial({map,vertexColors:true,side:T.DoubleSide,alphaTest:.32,emissiveMap:emission,emissive:0xffbd6e});
     surface.onBeforeCompile=shader=>{
       shader.uniforms.shoreBreeze=breeze;
-      shader.vertexShader='varying float windowLight; attribute float sway; uniform vec3 shoreBreeze;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+      shader.uniforms.mineral={value:stoneMap};
+      Object.assign(shader.uniforms,contacts);
+      shader.vertexShader='varying vec3 shoreCoord; varying vec2 localXZ; varying float windowLight; attribute float sway; uniform vec3 shoreBreeze;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
+        shoreCoord=position;
+        localXZ=(modelMatrix*vec4(position,1.)).xz;
         windowLight=clamp(-sway,0.,1.);
         if (sway>0.) {
           float cycle=shoreBreeze.z+position.x*.33+position.z*.27;
           transformed.xz+=sway*shoreBreeze.xy*(.58+.24*sin(cycle)+.18*sin(2.3*cycle));
           transformed.y+=sway*.12*length(shoreBreeze.xy)*sin(cycle*2.);
         }`);
-      shader.fragmentShader='varying float windowLight;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance*=windowLight;');
+      shader.fragmentShader=coastLight+'varying float windowLight;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance*=windowLight;')
+        .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+shoreShader)
+        .replace('#include <opaque_fragment>',sheen+'\n#include <opaque_fragment>');
     };
     return surface;
   }
@@ -260,13 +424,13 @@
       b.shaft(...last,...end,s*(1.23-.53*t),s*(1.15-.52*t),i%2?0x866c4d:0x73614b,near?6:4,false);
       last=end;
     }
-    const count=near?16:9,L=(2.85+.96*r())*(height/10)**.38,phase=r()*tau;
+    const count=near?16:9,L=(3.13+1.03*r())*(height/10)**.38,phase=r()*tau;
     for(let i=0;i<count;i++){
       const a=i*2.39996+phase,arch=(i/count),length=L*(.84+r()*.39),droop=(arch-.35)*1.13;
       const h=height+y;
       const pt=(p,f)=>{
         const slide=(.87+.14*arch)*p*length;
-        const width=.193*f*length;
+        const width=.171*f*length;
         return [x+dx+slide*cos(a)+width*sin(a),h+length*(p*(1.14-droop)-p*p*(.78+arch*.19))+f*.08,
           z+dz+slide*sin(a)-width*cos(a),p,(f+1)/2,.54+.5*p,p*p];
       };
@@ -278,46 +442,80 @@
     const a=tau*r(),n=near?3:2;
     for(let i=0;i<n;i++){
       const d=a+i*PI/n,l=cos(d)*w*.63,f=sin(d)*w*.63;
+      const sway=.23*sin(d),slope=1+.24*cos(d*6.23);
       b.face([x-l,y,z-f,0,0,.32],[x+l,y,z+f,1,0,.32],
-        [x+l,y+h,z+f,1,1,1.12,.22],[x-l,y+h,z-f,0,1,1.12,.22],color,i===0?14:8);
+        [x+l+sway,y+h*slope,z+f,1,1,1.46,.22],[x-l+sway,y+h*(2-slope),z-f,0,1,1.46,.22],color,i===0?14:8);
     }
   }
   function limestone(b,r,x,y,z,radius,detail){
-    if(detail&&y<.38){const [px,,pz]=b.point(x,0,z);b.rocks.push({px,pz,r:radius*.86})}
-    const color=pick(r,stone),height=radius*(.4+r()*.5),n=detail?7:4,a=r()*tau;
-    // Keep the random stream local to this outcrop. Smooth the shoulder,
-    // recess the wet base, then project texture coordinates around the rim.
-    const ring=[],N=detail?13:5;
+    const color=pick(r,stone),height=radius*(.45+r()*.485),n=detail?7:4,a=r()*tau;
+    // Preserve the sequence of clumps between levels of detail.
     if(!detail){
-      for(let k=0;k<n;k++){const p=a+tau*k/n,rad=radius*(.67+.4*r());ring.push([x+rad*cos(p),y-height*.33,z+rad*sin(p),r(),r(),.8])}
+      const ring=[];
+      for(let k=0;k<n;k++){const p=a+tau*k/n,rad=radius*(.67+.4*r());ring.push([x+rad*cos(p),y-height*.46,z+rad*sin(p),r(),r(),.8])}
       for(let k=0;k<n;k++)b.face(ring[k],ring[(k+1)%n],[x,y+height,z,.5,.5,1.2],null,color,11);
-      return
+      return;
     }
     for(let k=0;k<n;k++){r();r();r()}
-    for(let j=0;j<6;j++){
+    const ring=[],N=radius>2.86?24:12;
+    const [px,,pz]=b.point(x,0,z);
+    const az=Math.atan2(b.s,b.c),radiusProfile=[.76,1.04,.97,.87,.91,.73,.46,.20];
+    const heightProfile=[-1.7,-.29,.018,.151,.279,.625,.84,.948];
+    // Rings share every radial direction with the signed-distance mask.
+    // Distort the radius and heights independently for undercuts and eroded rims.
+    for(let j=0;j<8;j++){
       const row=[];
       for(let k=0;k<N;k++){
-        const u=tau*k/N,p=u+a;
-        const q=1+.145*cos(3*u+a)+.113*sin(5*p+2.1)+.073*sin(p*7+j*.85);
-        const rho=radius*q*[.71,1,.94,.82,.55,.19][j];
-        const yy=height*([-1.38,-.18,.18,.54,.82,.96][j]+.091*sin(2*p+.9*j)+.069*sin(p*4-j));
-        const brightness=[.22,.39,.56,.89,1.13,1.15][j]*(.95+.18*cos(p-.81)+.1*sin(p*3+j));
-        row.push([x+rho*cos(p)+.03*radius*j,y+yy,z+rho*sin(p)*.87-.02*radius*j,k/N,j/6,brightness]);
+        const world=tau*k/N,u=world-az,p=u+a,dist=heightProfile[j];
+        const groove=Math.pow(max(0,cos(3*p+.43*j)),11);
+        const q=1+.16*cos(3*u+a)+.094*sin(5*p+2.1)+.086*sin(p*7+j*.85)+.187*cos(2*p)-.106*groove;
+        const rho=radius*q*radiusProfile[j];
+        const falloff=1.-.8*max(0,(j-4)/3);
+        const yy=height*(dist+falloff*(.122*sin(2*p+.42*j)+.066*sin(p*4-.61*j)+.127*cos(p+a)));
+        const brightness=[.33,.4,.59,.71,.83,.98,1.06,1.1][j]*(.95+.18*cos(p-.81)+.1*sin(p*3+j));
+        row.push([x+rho*cos(u),y+yy,z+rho*sin(u),k/N,j/8,brightness,rho]);
       }
       ring.push(row);
     }
+    // Intersect the local triangles at mean water level. The outer crossing
+    // wins along a ray with multiple crossings through the eroded lip.
+    const radii=[];
+    for(let k=0;k<N;k+=N/12){
+      let rim=0;
+      const axis=[x,y+height,z,.5,1,1,0];
+      for(let j=0;j<ring.length;j++){
+        const lo=ring[j][k],hi=ring[j+1]?.[k]||axis;
+        if((lo[1]<0)!==(hi[1]<0)){
+          const v=-lo[1]/(hi[1]-lo[1]);
+          rim=max(rim,lo[6]+(hi[6]-lo[6])*v);
+        }
+      }
+      radii.push(rim);
+    }
+    const extent=max(...radii);
+    for(let k=0;k<12;k++)radii[k]=max(.015,radii[k]);
+    b.rocks.push({px,pz,r:extent,radii,base:radius});
+    // The relief shader projects island coordinates, so all eight rings
+    // can share vertices. This keeps rocky chunks compact even at flood tide.
+    const base=b.pos.length/3,c=rgb(color);
+    function vertex(p,u,v){
+      b.pos.push(b.x+p[0]*b.c-p[2]*b.s,p[1],b.z+p[0]*b.s+p[2]*b.c);
+      b.uv.push(.785+u*.18,.285+v*.18);
+      b.col.push(min(255,round255(c.r*p[5])),min(255,round255(c.g*p[5])),min(255,round255(c.b*p[5])));
+      b.sway.push(0);
+    }
+    for(let j=0;j<ring.length;j++)for(let k=0;k<N;k++)vertex(ring[j][k],k/N,j/8);
+    const top=b.pos.length/3;
+    vertex([x,y+height,z,0,0,1.22],.5,1);
     for(let k=0;k<N;k++){
       const next=(k+1)%N;
-      for(let j=1;j<6;j++){
-        const first=ring[j-1],last=ring[j];
-        const l=[...first[next]],u=[...last[next]];
-        if(!next)l[3]=u[3]=1;
-        b.face(first[k],l,u,last[k],color,11);
+      for(let j=1;j<ring.length;j++){
+        const t=base+j*N;
+        b.ix.push(t-N+k,t-N+next,t+next,t-N+k,t+next,t+k);
       }
-      b.face(ring[5][k],ring[5][next],[x+.15*radius,y+height,z-.1*radius,.5,1,1.22],null,color,11);
+      b.ix.push(base+7*N+k,base+7*N+next,top);
     }
   }
-
   const paint=[0xfce2a3,0xa7cebd,0xf1bb99,0xb4d5d9,0xf5eed9,0xfff3d7,0x90c7c2,0xffcfad,0xf0d190,0xe9b4aa];
   const tin=[0xd2d6cd,0xcbd0c8,0x698989,0xb1503d,0x386a66,0x747976,0xe2e4db,0x9d553e];
   const trim=0xfff8e6,iron=0x2f4343;
@@ -485,7 +683,7 @@
   }
   function islandBase(isle,per){
     const b=new Batch(),r=rand(isle.seed*3347),fort=isle.type==='fort';
-    const n=max(96,Math.ceil(per.d/11)),length=per.d/n;
+    const n=max(102,Math.ceil(per.d/(isle.type==="rocks"?5:10))),length=per.d/n;
     const layer=[[-7,0x8c9173],[-.2,0xa59069],[1,0xcdb690],[3,0xfff0d1],[6,0xfff3d7],[9,0xe8d9b8],[13,0x9f9e6e]];
     function ring(i){
       const p=per.sample(i*length),a=p.a,D=sin(a),E=cos(a);
@@ -569,9 +767,9 @@
         if(r()<.66)house(b,r,7.5,38+8*r(),11+7*r(),6.3+floor(r()*3)*3.34,false);
       }
       if(!fort){
-        const front=rock?2:4;
+        const front=4;
         for(let j=0;j<front;j++){
-          const w=(rock?6:11)+r()*9,h=(rock?2.8:6)+r()*(isTown?10:5);
+          const w=(rock?8:11)+r()*9,h=(rock?4.2:6)+r()*(isTown?10:5);
           const z=isTown?19+r()*20:13+r()*14;
           bush(b,r,(r()-.5)*18,1.07,z,w,h,near);
         }
@@ -592,6 +790,20 @@
           bush(b,r,(r()-.5)*19,earth(z)-.75,z,2+r()*5,1.3+r()*(isTown?2.05:4.1),near);
         }
       }
+      if(!fort){
+        // Seagrape and palmetto thickets with uneven treetops. Use a separate
+        // random stream so canopy changes do not alter the outcrop silhouette.
+        const leaf=rand(seed^157019);
+        if((rock&&abs(s)>37)||(!isTown&&!rock&&leaf()<.53)||(isTown&&abs(s)>39&&leaf()<.34)){
+          const z=7+leaf()*4.8;
+          palm(b,leaf,1.7+leaf()*5,earth(z)-.72,z,7.4+6.2*leaf(),near);
+          if(!isTown&&leaf()<.67)palm(b,leaf,-4.7+leaf()*3.7,1.15,14,8.2+8*leaf(),near);
+        }
+        for(let j=0;j<(isTown?1:4);j++){
+          const z=5+leaf()*(isTown?1.8:4.3);
+          bush(b,leaf,(leaf()-.5)*20,earth(z)-.62,z,3.2+leaf()*4,1.3+leaf()*2.94,near);
+        }
+      }
       if(!near)continue;
       const q=rand(seed+67839);
       if(!fort&&!rock&&q()<.5){
@@ -607,12 +819,17 @@
           limestone(b,q,(q()-.5)*16,earth(z)-.11,z,rock?.68+q()*2.86:hero?.48+q()*1.82:.28+q()*1.54,true);
         }
       }
+      const tumble=rand(seed^99178);
+      for(let j=0;j<14;j++){
+        const z=.12+tumble()*3.56;
+        limestone(b,tumble,(tumble()-.5)*18,earth(z)-.026,z,.055+tumble()**3*.33,false);
+      }
       for(let j=0;j<4;j++){
         const z=2+q()*3.4;
         limestone(b,q,(q()-.5)*18,earth(z)-.04,z,.078+q()*.23,false);
       }
-      if(!fort)for(let j=0;j<10;j++){
-        const z=4.7+q()*2.7;bush(b,q,(q()-.5)*18,earth(z)-.29,z,.68+q()*1.22,.65+q()*.82,false);
+      if(!fort)for(let j=0;j<17;j++){
+        const z=3.8+q()*4.3;bush(b,q,(q()-.5)*20,earth(z)-.39,z,.62+q()*1.52,.61+q()*.97,false);
       }
     }
     if(isTown&&near&&(id===0||id%4===2)){
@@ -639,7 +856,11 @@
   }
 
   window.createCoast=function(scene,islands,sea){
-    const breeze={value:new T.Vector3()},surface=materials(breeze),bulbs=lamps();
+    const stoneMap=reliefMap(),contacts={
+      rockBase:{value:Array.from({length:24},()=>new T.Vector3())},shadowCount:{value:0},coastOrigin:{value:new T.Vector2()}
+    };
+    let scanX=0,scanZ=0;
+    const breeze={value:new T.Vector3()},surface=materials(breeze,stoneMap,contacts),bulbs=lamps();
     const records=islands.map(isle=>({isle,group:null}));
     const add=(group,b)=>{
       const mesh=b.bake(surface,bulbs);group.add(mesh);return mesh;
@@ -668,6 +889,7 @@
       // A continuous voyage keeps hysteresis to avoid rebuilding a chunk on every tack.
       const teleported=hypot(x-prevX,z-prevZ)>88 || time<prevTime;
       prevX=x;prevZ=z;prevTime=time;
+      contacts.coastOrigin.value.set(x-scanX,z-scanZ);
       const power=min(1,windSpeed/32);
       breeze.value.set(-power*sin(windDir),power*cos(windDir),time*(.77+power));
       surface.emissiveIntensity=1.15*night;
@@ -710,14 +932,20 @@
         for(const q of c.rocks){
           const x=q.px+rec.group.position.x,z=q.pz+rec.group.position.z;
           const d=(x-position.x)**2+(z-position.z)**2;
-          if(d<22500)rocks.push({x,z,d,r:q.r});
+          if(d<22500)rocks.push({x,z,d,r:q.r,radii:q.radii,base:q.base});
         }
       }
-      return rocks.sort((a,b)=>a.d-b.d).slice(0,16);
+      rocks.sort((a,b)=>a.d-b.d);
+      scanX=prevX;scanZ=prevZ;contacts.coastOrigin.value.set(0,0);
+      contacts.shadowCount.value=min(24,rocks.length);
+      for(let j=0;j<contacts.shadowCount.value;j++){
+        const r=rocks[j];contacts.rockBase.value[j].set(r.x,r.z,r.base);
+      }
+      return rocks.filter(q=>q.r>.08).slice(0,48);
     }
     return {update,scanRocks,dispose(){
       for(const rec of records)release(rec.group);
-      surface.map.dispose();surface.emissiveMap.dispose();surface.dispose();bulbs.dispose();
+      stoneMap.dispose();surface.map.dispose();surface.emissiveMap.dispose();surface.dispose();bulbs.dispose();
     }};
   };
 })();

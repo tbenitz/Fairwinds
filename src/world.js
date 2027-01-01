@@ -70,6 +70,13 @@ window.World=function(canvas){
    camera.lookAt(aim);
   };
   switch(v){
+   case 'postcard':{
+    camera.position.set(-32.1,3.48,-36.45);
+    camera.lookAt(-2,-.75,0);camera.rotateY(-opt.yaw);camera.rotateX(opt.pitch);fov=opt.fov*opt.zoom;break;
+   }
+   case 'skywatch':{
+    camera.position.set(-7,3.3,-4);camera.lookAt(-65,21,22);camera.rotateY(-opt.yaw);camera.rotateX(opt.pitch);fov=61*opt.zoom;break;
+   }
    case 'chase':around(.79,27.7,9,5.96);break;
    case 'helm':aboard([0,2.32,4.38],[0,1.5,-3],76);break;
    case 'bow':aboard([.33,2.63,-4.35],[.33,1.35,-10]);break;
@@ -103,7 +110,7 @@ window.World=function(canvas){
   camera.fov=clamp(fov,23,105);camera.updateProjectionMatrix();camera.updateMatrixWorld();
   sky.position.copy(camera.position);
  };
- let previous=null;
+ let previous=null,priorTime=0,wx=0,wz=0;
  const render=(s,t,force=false)=>{
   frames++;renderer.info.reset();const w=s.weather,u=uniforms,under=opt.view==='reef';
   const astro=FW.sky(s);const sunlight=u.sun.value.fromArray(astro.sun),moon=u.moon.value.fromArray(astro.moon);
@@ -114,7 +121,11 @@ window.World=function(canvas){
   const flash=rain>.55?Math.pow(Math.max(0,Math.cos(.742*t+.75*Math.sin(t*.8))),175)*.46:0;
   const values={time:t,day,dusk,night,rain,fog,cloud,phase:astro.phase,moonLight,flash,detail:Math.max(0,opt.quality)};
   for(let k in values)u[k].value=values[k];
-  u.drift.value.set(.112-t*.000019*w.windSpeed*Math.sin(w.windDir)+s.x*.000044,.589+t*.000019*w.windSpeed*Math.cos(w.windDir)+s.z*.000044);
+  // Integrate wind offsets so a gust cannot teleport an established cloud bank.
+  if(s!==previous||t<priorTime){wx=wz=priorTime=0}
+  const airTravel=(t-priorTime)*.000092*w.windSpeed;
+  wx+=airTravel*Math.sin(w.windDir);wz-=airTravel*Math.cos(w.windDir);priorTime=t;
+  u.drift.value.set(.112+s.x*.000092+wx,.589+s.z*.000092+wz);
   const haze=u.haze.value.set(.045+.669*day+dusk*.48,.073+.791*day+dusk*.188,.139+.81*day+dusk*.082);
   haze.multiplyScalar(1-.34*rain);haze.addScalar(moonLight*.062+flash*.47);
   haze.lerp(tmp.set(.76,.79,.81).multiplyScalar(.12+day*.88),fog*.78);
@@ -132,8 +143,8 @@ window.World=function(canvas){
   sea.update(s,t,boat,under);
   yacht.update({time:t,reset:previous!==s,windAngle:s.windAngle??FW.wrap(w.windDir-s.heading),windSpeed:s.apparentSpeed??w.windSpeed,trim:s.trim,reef:s.reef,sails:s.sails,wet:rain,night,steer:s.rudder});
   coast.update({x:s.x,z:s.z,time:t,night,windSpeed:w.windSpeed,windDir:w.windDir});
-  previous=s;look(s,t);
-  if(force||dirty||frames%5===0)sea.shoreRocks(coast.scanRocks(camera.position));
+  look(s,t);
+  sea.surf.update(s,camera,coast,opt.view,previous!==s||dirty);previous=s;
   sky.visible=!under;camera.far=under?38:6650;camera.updateProjectionMatrix();
   scene.background=under?scene.fog.color:null;
   life.update(t,s,camera,under,day);
@@ -142,11 +153,11 @@ window.World=function(canvas){
   if(!under)sea.reflect(renderer,camera,sky,opt.quality,frames,force||dirty);
   renderer.render(scene,camera);dirty=false;
  };
- const photo=(s,t,hd=false)=>{
-  if(hd){camera.aspect=16/9;renderer.setSize(2560,1440,false)}
+ const photo=(s,t,hd=false,reference=false)=>{
+  if(hd||reference){camera.aspect=16/9;renderer.setSize(hd?2560:960,hd?1440:540,false)}
   render(s,t,true);
   const url=canvas.toDataURL(hd?'image/png':'image/jpeg',.91);
-  if(hd){resize();render(s,t,true)}
+  if(hd||reference){resize();if(hd)render(s,t,true)}
   return url;
  };
  const stats=()=>({width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,heapMB:performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576):null,deviceGB:navigator.deviceMemory||null,renderer:renderer.getContext().getParameter(renderer.getContext().RENDERER)});

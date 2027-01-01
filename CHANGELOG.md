@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 · 2027-01-01
+
+- Added signed distance fields for shore break and changing 3D cloud banks.
+- Added waterline spray, foam that drains into rock gaps, softer wakes and refracted reef detail over rippled sand.
+- Updated limestone, sand, coastal plants and the underwater scene. Clipped planar reflections to the waterline.
+- Added Coral cove and Cloud drift, links into animated views, seven built-in v0.1 comparisons and automated motion checks.
+
 ## 0.1.0 · 2027-01-01
 
 - Added the Key West to Dry Tortugas route and four other selectable anchorages.

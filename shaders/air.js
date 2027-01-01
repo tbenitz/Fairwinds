@@ -29,6 +29,83 @@ window.makeNoise=()=>{
  let t=new T.DataTexture(tex,n,n);t.wrapS=t.wrapT=T.RepeatWrapping;t.generateMipmaps=true;t.minFilter=T.LinearMipMapLinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;
  return t;
 };
+// Tileable 3D cloud bank. The red channel stores the signed distance to
+// softly joined ellipsoidal updrafts. Green and blue hold independent
+// bands of coherent turbulence. Wrap XY horizontally, use Z for altitude.
+function makeBank(){
+ const W=128,H=40,Z=W*W,N=Z*H,S=.16;
+ const d=new Float32Array(N).fill(.058),puffs=new Uint8Array(N*4);
+ let state=74181;
+ const rnd=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
+ const clip=x=>Math.max(0,Math.min(255,x));
+ const smooth=t=>t*t*(3-2*t);
+ function ellipsoid(x,y,z,a,b,c){
+  const l=Math.min(a,b,c),k=.0075,pad=.052;
+  const X0=Math.floor((x-a-pad)*W),X1=(x+a+pad)*W;
+  const Y0=Math.floor((y-b-pad)*W),Y1=(y+b+pad)*W;
+  for(let i=0;i<H;i++){
+   const dz=((i+.5)*S/H-z)/c;
+   if(Math.abs(dz)>1+pad/c)continue;
+   for(let j=Y0;j<Y1;j++){
+    const dy=((j+.5)/W-y)/b,base=i*Z+(j&127)*W,r2=dz*dz+dy*dy;
+    for(let f=X0;f<X1;f++){
+     const dx=((f+.5)/W-x)/a,u=base+(f&127);
+     const q=Math.sqrt(r2+dx*dx);
+     const sd=q<1?(q-1)*l:q*(q-1)/Math.sqrt((dx/a)**2+(dy/b)**2+(dz/c)**2);
+     const h=Math.max(0,k-Math.abs(d[u]-sd));
+     d[u]=Math.min(d[u],sd)-h*h/(4*k);
+    }
+   }
+  }
+ }
+ function cluster(x,y,r){
+  const y0=.037+rnd()*.017;
+  const tall=.47+.55*rnd();
+  ellipsoid(x,y,y0+.19*r,r*.94,r*.86,.26*r);
+  for(let j=0;j<9;j++){
+   const angle=j*2.4,dist=Math.sqrt(j/9),a=x+r*Math.cos(angle)*dist*.9,b=y+r*Math.sin(angle)*dist*.85;
+   const size=r*(.28+.26*rnd()),h=(1-.79*dist)*tall*r*(.54+.47*rnd());
+   ellipsoid(a,b,y0+.012+h*.52,size,size*(.68+.5*rnd()),h*.48+.011);
+  }
+ }
+ cluster(.811,.711,.067);cluster(.963,.933,.098);cluster(.96,.658,.038);
+ for(let i=0;i<15;i++){
+  const x=rnd(),y=rnd(),r=.038+.046*rnd();
+  if((x<.18||x>.73)&&y>.37)continue;
+  cluster(x,y,r);
+ }
+ cluster(.78,.315,.092);cluster(.185,.883,.096);cluster(.289,.487,.08);
+ const turbulence=new Float32Array(N),detail=new Float32Array(N);
+ for(let level=0;level<5;level++){
+  const w=7<<level,h=4<<level,grid=new Float32Array(w*w*h);
+  const body=[.49,.32,.21,.13,.08][level],fine=[0,0,.52,.34,.19][level];
+  for(let i=0;i<grid.length;i++)grid[i]=rnd();
+  for(let i=0;i<H;i++){
+   const u=i*h/H,z=u|0,s=smooth(u-z),a=z*w*w,b=((z+1)%h)*w*w;
+   for(let j=0;j<W;j++){
+    const v=j*w/W,y=v|0,r=smooth(v-y),c=y*w,e=((y+1)%w)*w;
+    for(let k=0;k<W;k++){
+     const p=k*w/W,x=p|0,f=smooth(p-x),q=(x+1)%w,m=i*Z+j*W+k;
+     const lo=(grid[a+c+x]*(1-f)+grid[a+c+q]*f)*(1-r)+(grid[a+e+x]*(1-f)+grid[a+e+q]*f)*r;
+     const hi=(grid[b+c+x]*(1-f)+grid[b+c+q]*f)*(1-r)+(grid[b+e+x]*(1-f)+grid[b+e+q]*f)*r;
+     const n=lo+s*(hi-lo)-.5;
+     turbulence[m]+=n*body;
+     detail[m]+=n*fine;
+    }
+   }
+  }
+ }
+ for(let i=0;i<N;i++){
+  puffs[i*4]=clip(128-2220*d[i]);
+  puffs[i*4+1]=clip(128+375*turbulence[i]);
+  puffs[i*4+2]=clip(128+390*detail[i]);
+  puffs[i*4+3]=255;
+ }
+ const t=new T.Data3DTexture(puffs,W,W,H);
+ t.format=T.RGBAFormat;t.type=T.UnsignedByteType;t.wrapS=t.wrapT=t.wrapR=T.RepeatWrapping;
+ t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;
+ return t;
+}
 window.airGLSL=`
 uniform vec3 sun,moon,haze;
 uniform float time,cloud,day,dusk,night,moonLight,phase,fog,rain,flash;
@@ -50,8 +127,30 @@ vec3 skyColor(vec3 v){
  return mix(c,haze,.65*fog+.69*rain-.44*fog*rain)+flash;
 }
 vec3 displayToLinear(vec3 c){return pow(max(c,vec3(.0)),vec3(2.18));}
+uniform highp sampler3D cumulus;
+vec3 bank(vec3 p){return textureLod(cumulus,p,0.).rgb;}
+// Blend in a continuous ceiling in a squall. Tower tops and bases fluctuate
+// independently of the regional wind, which advects the whole density field.
+float bankCore(vec3 b,float h){
+ float cap=smoothstep(.32,.9,cloud);
+ return b.x-.577+cloud*.239+cap*(.27+.18*b.y)+(b.g-.5)*.22
+        -cap*.73*smoothstep(.18,.48,abs(h-.47));
+}
+vec3 reflectClouds(vec3 rd,vec3 sky){
+ vec2 p=drift+.058*rd.xz/max(.067,rd.y);
+ vec3 a=bank(vec3(p,.36)),b=bank(vec3(drift+.0832*rd.xz/max(.067,rd.y),.52));
+ float f=smoothstep(-.105,.115,max(bankCore(a,.36),bankCore(b,.52)));
+ vec3 c=vec3(.85,.885,.94)*day*(1.-.42*rain)+vec3(.055,.077,.11)*night+vec3(.64,.25,.13)*dusk;
+ return mix(sky,c,.74*f*smoothstep(.01,.18,rd.y)*(1.-fog*.62));
+}
+float cloudShade(vec2 localPosition){
+ vec2 ground=drift+localPosition*.000092;
+ vec3 b=bank(vec3(ground+sun.xz*.055/max(.1,sun.y),.35));
+ return 1.-.26*smoothstep(-.1,.21,bankCore(b,.35))*smoothstep(.04,.35,sun.y);
+}
 `;
 window.makeSky=uniforms=>{
+ uniforms.cumulus={value:makeBank()};
  const m=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,toneMapped:false,uniforms,
  vertexShader:`varying vec3 sight;
  void main(){sight=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`,
@@ -59,41 +158,66 @@ window.makeSky=uniforms=>{
  varying vec3 sight;
  uniform float detail;
  float hash(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+31.32);return fract((q.x+q.y)*q.z);}
- float field(vec2 p){
-  return noise(p)*.81+.19*texture2D(noiseMap,p*2.34).a;
- }
  vec3 clouds(vec3 rd,vec3 col){
-  float y=max(.025,rd.y);
-  vec2 uv=rd.xz/(y+.047);
-  vec2 coord=uv*.066+drift;
-  float wisps=noise(uv*vec2(.014,.103)+drift*1.46);
-  float cirrus=smoothstep(.54,.92,wisps*.74+.26*noise(uv*.29));
-  vec3 lit=vec3(.987,.99,1.)*day+vec3(.08,.115,.166)*night+vec3(.8,.34,.165)*dusk;
-  col=mix(col,lit,cirrus*.27*day);
-  // Integrate front to back through a finite layer with drifting density
-  // and a second sample along the sunlight direction for self-shadow.
-  float falloff=smoothstep(.012,.135,rd.y);
-  float start=.674-.445*cloud;
-  float toward=pow(max(dot(rd,sun),0.),6.);
+  if(rd.y<.006)return col;
+  // A fine wind-advected warp supplies the wispy outer contour below
+  // the voxel scale. Hemisphere projection stays continuous at the zenith.
+  vec2 dome=rd.xz/(1.+rd.y)+drift*1.46;
+  vec4 veil=textureLod(noiseMap,dome*.81+time*vec2(.00045,-.00036),0.);
+  float wisp=(veil.a-.5)*.048+(veil.r-.5)*.045;
+  vec2 eddy=(veil.gb-.5)*.023*smoothstep(.01,.22,rd.y);
+  rd=normalize(rd+vec3(-rd.z*eddy.x,eddy.y,rd.x*eddy.x));
+  float y=sqrt(rd.y*rd.y+.00078);
+  float forwardScatter=pow(sat(dot(rd,sun)),7.);
+  vec3 li=mix(sun,moon,night);
+  vec3 light=vec3(1.,.986,.965)*day+vec3(.048,.072,.104)*night+moonLight*vec3(.085,.127,.182);
+  light+=dusk*vec3(.71,.33,.124)+day*forwardScatter*vec3(.18,.153,.101);
+  vec3 dark=vec3(.259,.373,.531)*day+vec3(.025,.041,.066)*night+dusk*vec3(.206,.11,.137)+moonLight*.029;
+  light*=1.-.44*rain;dark*=1.-.38*rain;
+  float lengthRay=.126/y;
+  float ray=.024/y;
+  float endRay=min(1.45,ray+lengthRay);
+  float count=detail<.5?13.:(detail<1.5?20.:(detail<2.5?28.:36.));
+  // SDF-guided skips through empty air and different substeps per pixel
+  // prevent quantization of the near-horizontal view from the cockpit.
+  vec2 pair=1.-2.*mod(floor(gl_FragCoord.xy),2.);
+  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float stepSize=min(.195/count,(endRay-ray)/count);
+  ray+=(jitter*.35+.325)*stepSize;
   vec3 acc=vec3(0.);float rem=1.;
-  vec3 base=mix(vec3(.045,.062,.099)+moonLight*.09,vec3(.55,.647,.747),day);
-  base+=dusk*vec3(.18,.113,.16);
-  lit+=vec3(.27)*toward*day+flash;
-  float n=detail<.5?4.:(detail<1.5?7.:11.);
-  for(int i=0;i<11;i++){
-   if(float(i)>=n||rem<.015)break;
-   float k=(float(i)+.35)/n;
-   vec2 p=coord+uv*(.039*k)+vec2(.019,.019)*k;
-   float d=field(p)-start-.38*pow(abs(2.*k-1.),2.);
-   float a=smoothstep(-.019,.218,d)*(1.-exp(-12./n));
-   float shadow=field(p+sun.xz*.022+vec2(.004)) - start - k*.12;
-   float light=.11+.8*smoothstep(-.21,.14,-shadow+.055)+.25*k;
-   light*=1.-rain*.62;
-   vec3 c=mix(base,lit,sat(light));
-   c+=lit*(.065+.24*toward)*(1.-smoothstep(.0,.095,d));
-   acc+=c*rem*a; rem*=1.-a;
+  vec3 evolution=vec3(time*.0012,time*-.00155,-time*.006);
+  for(int i=0;i<36;i++){
+   if(float(i)>=count||ray>=endRay||rem<.016)break;
+   float h=y*ray/.16;
+   vec3 p=vec3(drift+rd.xz*ray,h);
+   vec3 b=bank(p);
+   float f=bankCore(b,h);
+   float advance=max(stepSize,-f*.115)*(.968+.064*fract(jitter+float(i)*.618));
+   if(f<-.201){ray+=advance;continue;}
+   vec3 e=bank(vec3(p.xy*2.3+vec2(-.11,.08)*p.z,p.z*.74)+evolution);
+   float dens=f+.218*(e.g-.5)+.145*(b.b-.5)+.148*(e.b-.5);
+   float opacity=smoothstep(-.062,.102,dens+wisp);
+   if(opacity>.001){
+    vec3 offset=li.xzy*vec3(.019,.019,.119);
+    vec3 shadow=bank(p+offset);
+    float ambient=.21+.61*h;
+    float towardSun=bankCore(shadow,h+li.y*.119);
+    float edge=smoothstep(-.145,.16,dens-towardSun);
+    float direct=1.-smoothstep(-.032,.241,towardSun);
+    float illumination=sat(ambient+.51*edge+.279*direct-.29*opacity+wisp*.91);
+    vec3 color=mix(dark,light,illumination);
+    color+=light*(.1+.42*forwardScatter)*(1.-opacity)*direct+flash;
+    float a=opacity*(1.-exp(-stepSize*127.))*sat((count-float(i))*.25);
+    float hazeAmount=smoothstep(.31,1.24,ray)*.91;
+    acc+=a*rem*mix(color,col,hazeAmount);
+    rem*=1.-a;
+   }
+   ray+=advance;
   }
-  return mix(col,acc+rem*col,falloff*(1.-.7*fog));
+  // Resolve three interleaved subpixel samples in one fragment quad.
+  vec4 total=vec4(acc,rem);
+  total+=.26*(pair.x*dFdx(total)+pair.y*dFdy(total));
+  return mix(col,total.rgb+total.a*col,smoothstep(.009,.07,rd.y)*(1.-.73*fog));
  }
  void main(){
   vec3 v=normalize(sight);vec3 c=skyColor(v);
@@ -116,7 +240,7 @@ window.makeSky=uniforms=>{
   gl_FragColor=vec4(displayToLinear(c),1.);
   #include <colorspace_fragment>
  }`});
- let sky=new T.Mesh(new T.SphereGeometry(4500,48,24),m);sky.frustumCulled=false;sky.renderOrder=-100;
+ let sky=new T.Mesh(new T.SphereGeometry(4500,48,24),m);sky.frustumCulled=false;sky.renderOrder=100;
  return sky;
 };
 })();

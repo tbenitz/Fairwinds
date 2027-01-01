@@ -11,8 +11,8 @@ const root=path.resolve(__dirname,'..');
 const out=path.resolve(process.env.REVIEW_DIR||path.join(root,'review-artifacts'));
 const refs=path.join(root,'quality','reference-images');
 const requested=process.argv.slice(2).flatMap(a=>a.split(','));
-if(requested.some(a=>!/^\d+$/.test(a)||Number(a)>14))throw Error('Provide scene indices 0 through 14');
-const indices=requested.length?[...new Set(requested.map(Number))]:Array.from({length:15},(_,i)=>i);
+if(requested.some(a=>!/^\d+$/.test(a)||Number(a)>16))throw Error('Provide scene indices 0 through 16');
+const indices=requested.length?[...new Set(requested.map(Number))]:Array.from({length:17},(_,i)=>i);
 const view={width:960,height:540};
 const report={revision:process.env.GITHUB_SHA||'local',viewport:view,scenes:[],errors:[],warnings:[]};
 const save=(name,data)=>fs.writeFileSync(path.join(out,name),data);
@@ -27,7 +27,7 @@ const error=message=>{
 
 // Run outside the game page. Use the browser's native JPEG decoder, then compare
 // a small filtered image to limit sensitivity to device-specific antialiasing.
-async function assess({image,baseline}){
+async function assess({image,baseline,band}){
   const canvas=document.createElement('canvas');
   const width=canvas.width=192,height=canvas.height=108,n=width*height;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -39,7 +39,7 @@ async function assess({image,baseline}){
     return {w:img.naturalWidth,h:img.naturalHeight,p:ctx.getImageData(0,0,width,height).data};
   }
   const a=await decode(image),b=baseline?await decode(baseline):null;
-  let sum=0,squares=0,lo=255,hi=0,total=0,changed=0;
+  let sum=0,squares=0,lo=255,hi=0,total=0,changed=0,motion=0,samples=0;
   const diff=ctx.createImageData(width,height);
   for(let i=0;i<a.p.length;i+=4){
     const luma=.2126*a.p[i]+.7152*a.p[i+1]+.0722*a.p[i+2];
@@ -48,10 +48,13 @@ async function assess({image,baseline}){
     if(!b)continue;
     const delta=(Math.abs(a.p[i]-b.p[i])+Math.abs(a.p[i+1]-b.p[i+1])+Math.abs(a.p[i+2]-b.p[i+2]))/3;
     total+=delta;changed+=Number(delta>=22);
+    const y=Math.floor(i/(4*width))/height;
+    if(band&&y>=band[0]&&y<band[1]){samples++;motion+=Number(delta>10)}
     diff.data.set([delta*5,delta*1.3,delta*.6,255],i);
   }
   const result={width:a.w,height:a.h,contrast:Math.sqrt(Math.max(0,squares/n-(sum/n)**2)),range:hi-lo};
   if(b){
+    if(samples)result.motionPercent=100*motion/samples;
     result.meanDelta=total/n;
     result.changedPercent=100*changed/n;
     result.flag=result.meanDelta>9||result.changedPercent>12||Math.abs(a.w/a.h-b.w/b.h)>.02;
@@ -127,6 +130,18 @@ async function run(){
           save(id+'-approved.jpg',bytes(baseline));save(id+'-change.png',bytes(diff));
           row.verdict='Review change';
           error(id+' differs from the approved image');
+        }
+        // Hold camera and sun still. Compare only the surf band or the sky
+        // so moving boats and the open sea cannot pass a frozen-cloud check.
+        if(index===1||index===16){
+          const seconds=index===1?1.3:20;
+          const next=await page.evaluate(([i,t])=>window.app.testScene(i,t),[index,1+seconds]);
+          const band=index===1?[.48,.82]:[.01,.675];
+          const {motionPercent}=await analysis.evaluate(assess,{image:next.image,baseline:image,band});
+          row.motion={seconds,band,motionPercent};
+          save(id+'-later.jpg',bytes(next.image));
+          if(!(motionPercent>2))throw Error('Insufficient motion in '+(index===1?'surf':'sky'));
+          console.log(id,'after '+seconds+'s',motionPercent.toFixed(1)+'% changed in sample band');
         }
         console.log(id,row.verdict,row.captureMs+'ms',stats.drawCalls+' draws',stats.triangles+' triangles');
       }catch(e){error(id+' '+e.message);}

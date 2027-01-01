@@ -96,7 +96,8 @@ async function start(){
  };
  initUI(app);initReview(app);controls(app);
  await app.restore('auto');
- if(new URLSearchParams(location.search).has('review'))app.open('review');
+ const query=new URLSearchParams(location.search);
+ if(query.has('review'))app.previewScene(query.get('review'));
  world.render(app.s,app.t,true);app.hud();$('loading').hidden=true;app.ready=true;
  function loop(now){
   if(document.hidden||app.testing){last=0;requestAnimationFrame(loop);return}
