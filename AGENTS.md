@@ -19,7 +19,7 @@ The browser runs classic scripts in index.html order. Keep the inline question b
 Use Node 24 and Playwright with Chromium for development. The game itself needs neither tool.
 
 ```sh
-node --test tests/simulation.cjs tests/surf.cjs
+node --test tests/simulation.cjs tests/surf.cjs tests/motion.cjs
 npm install --no-save --no-package-lock playwright@1.62.1
 npx playwright install chromium
 node tests/review.cjs
@@ -27,7 +27,7 @@ node tests/review.cjs
 
 To target one or more scenes use zero-based indices, for example `node tests/review.cjs 0 3 4`. Set CHROMIUM_PATH to a local Chromium binary when necessary. Review the generated images, report and changed-area masks under review-artifacts. The runner also captures the surf 1.3 seconds later and the sky 20 seconds later, with the sun and camera held fixed. Each selected region must change across more than 2% of pixels by over 10 levels on average. The runner compares at a filtered resolution to reduce sensitivity to antialiasing. It also checks for blank frames, browser errors, missing assets and shader failures. Capture latency includes software rendering and image readback. It is unsuitable as a device FPS estimate.
 
-Reference images under quality/reference-images are regression baselines for the current release. The seven v0.1 captures under quality/previous power the in-game slider. Leave them in place when updating current baselines. They do not certify photorealism or player approval. An intentional visual change should include the matching new frame after inspection. Never promote unreviewed output automatically. Git history preserves earlier sets.
+Reference images under quality/reference-images are regression baselines for the current release. The seven v0.1 captures in quality/previous and all 17 v0.2 captures in quality/previous/v02 power the in-game slider. These are fixed renderer outputs. Leave them in place when updating current baselines. They do not certify photorealism or player approval. An intentional visual change should include the matching new frame after inspection. Never promote unreviewed output automatically. Git history preserves earlier sets.
 
 ## Delivery
 

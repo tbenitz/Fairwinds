@@ -128,18 +128,32 @@
       diffuseColor.rgb=limestone;
       seaGloss=wet*.62;
     }else if(surfaceKind==10.&&dCam<260.){
-      vec4 beach=texture2D(mineral,p.xz*.11);
-      vec4 st=texture2D(mineral,p.xz*.66);
-      vec4 grain=texture2D(mineral,p.xz*2.17);
-      float wet=1.-smoothstep(.13,.49,p.y+.24*(beach.r-.5)+.13*(st.r-.5));
-      float wrinkle=.5+.5*sin(p.x*6.8+p.z*16.8+beach.r*14.+st.r*3.);
-      float tide=1.-smoothstep(.02,.23,abs(p.y-.62+.41*(beach.r-.5)));
-      float drift=comp((.68-st.r)*1.5)*tide;
-      vec3 sand=mix(vec3(.815,.704,.478),vec3(.317,.225,.119),.82*wet);
-      sand*=.77+.21*beach.r+.2*st.r+.17*(st.b-.5)+.22*(grain.b-.5)+.042*wrinkle;
-      sand*=1.-.75*drift;
-      sand*=1.-smoothstep(.64,1.31,p.y)*(.28+beach.r*.54);
-      sand=mix(sand,vec3(.36,.338,.175),smoothstep(1.16,2.12,p.y+.54*(beach.b-.5))*.8);
+      // The surface height follows distance along the beach. Use it as
+      // the cross-shore coordinate, so wrack and low ridges follow the tide.
+      vec4 bank=texture2D(mineral,p.xz*.029);
+      vec4 beach=texture2D(mineral,(p.xz+.48*bank.rb)*.106);
+      vec4 st=texture2D(mineral,p.xz*.51);
+      vec4 grain=texture2D(mineral,p.xz*1.77);
+      float ridge=p.y*81.+4.7*beach.r+.61*st.r+.85*sin(p.x*.85+p.z*.69);
+      float wrinkle=sin(ridge)+.21*cos(2.*ridge);
+      float run=.052*sin(1.76*shoreBreeze.z+p.x*.46+p.z*.33);
+      float waterline=p.y+run+.126*(beach.r-.5)+.073*(st.r-.5);
+      float wet=1.-smoothstep(.064,.484,waterline);
+      float glassy=1.-smoothstep(-.016,.17,waterline);
+      float height=p.y-.49-.48*(bank.r-.5)+.224*(beach.r-.5)+.09*(st.r-.5);
+      float wrack=(1.-smoothstep(.017,.091,abs(height)))*smoothstep(.32,.74,beach.r+.39*(st.b-.5));
+      float fleck=smoothstep(.45,.91,st.b+.17*grain.b);
+      float pebble=(1.-smoothstep(.07,.213,grain.b))*.36;
+      float shell=st.a*.61+pebble;
+      float hummock=.57*beach.r+.43*bank.r;
+      vec3 sand=mix(vec3(.675,.546,.362),vec3(.232,.153,.078),wet*.83);
+      sand*=.43+.76*hummock+.22*st.r+.21*(st.b-.5)+.31*(grain.b-.5)+.057*wrinkle;
+      sand*=1.-.41*glassy-.20*pebble;
+      sand=mix(sand,vec3(.135,.081,.028)*(.28+.85*st.b),wrack*(.37+.63*fleck));
+      sand+=vec3(.29,.26,.21)*shell;
+      float grass=smoothstep(.93,1.9,p.y+.49*(bank.r-.5)+.65*(st.r-.5));
+      sand=mix(sand,vec3(.153,.15,.054)*(.54+.6*beach.r+.49*st.b),grass*.89);
+      sand*=1.-.32*smoothstep(.61,1.4,p.y)*smoothstep(.04,.64,st.r);
       if(p.y<1.3&&dCam<98.){
         vec2 at=localXZ+coastOrigin;
         float contact=10.;
@@ -151,8 +165,17 @@
         sand*=.34+.66*smoothstep(.64,1.73,contact+st.r*.16);
       }
       diffuseColor.rgb=sand;
-      normal=roughSurface(vViewPosition,normal,st.r*.25+grain.b*.14+wrinkle*.15,.018);
-      seaGloss=.32*wet;
+      normal=roughSurface(vViewPosition,normal,st.r*.21+grain.b*.074+wrinkle*.17+shell*.115,.038);
+      seaGloss=wet*.37+glassy*.63;
+    }else if((surfaceKind==6.||surfaceKind==7.)&&dCam<340.){
+      vec4 patina=texture2D(mineral,p.xz*.033+p.y*vec2(.013,.027));
+      vec4 mortar=texture2D(mineral,p.xz*.12+p.y*vec2(.0,.106));
+      float damp=1.-smoothstep(1.6,3.46,p.y+.82*patina.r);
+      float salt=smoothstep(.48,.82,patina.r+.23*(mortar.r-.5));
+      diffuseColor.rgb*=.73+.52*patina.r+.32*mortar.r-.42*damp;
+      diffuseColor.rgb+=vec3(.12,.097,.08)*salt*.79*smoothstep(.043,.149,diffuseColor.r);
+      normal=roughSurface(vViewPosition,normal,mortar.r+.27*mortar.b,.021);
+
     }else if(surfaceKind==8.||surfaceKind==14.||surfaceKind==9.){
       vec4 shrub=texture2D(mineral,p.xz*.19+p.y*.13);
       float leafy=.85+.56*shrub.r+.25*shrub.b;
@@ -683,13 +706,20 @@
   }
   function islandBase(isle,per){
     const b=new Batch(),r=rand(isle.seed*3347),fort=isle.type==='fort';
-    const n=max(102,Math.ceil(per.d/(isle.type==="rocks"?5:10))),length=per.d/n;
-    const layer=[[-7,0x8c9173],[-.2,0xa59069],[1,0xcdb690],[3,0xfff0d1],[6,0xfff3d7],[9,0xe8d9b8],[13,0x9f9e6e]];
+    const n=max(102,Math.ceil(per.d/(isle.type==="rocks"||fort?2.65:10))),length=per.d/n;
+    const layer=[[-7,0x8c9173],[-.2,0xa59069],[.5,0xa59069],[1,0xcdb690],[1.8,0xdacba1],[3,0xfff0d1],[4.5,0xfff3d7],[6,0xfff3d7],[9,0xe8d9b8],[13,0x9f9e6e]];
+    if(!fort&&isle.type!=='rocks'){
+      // Only the small island beaches need densely subdivided wash.
+      layer.splice(7,1);layer.splice(4,1);layer.splice(2,1);
+    }
     function ring(i){
       const p=per.sample(i*length),a=p.a,D=sin(a),E=cos(a);
       return layer.map(([dx],j)=>{
         const t=j<2||fort?dx:dx*(.94+.08*sin(p.x*.13+p.z*.05));
-        return [p.x-t*D,earth(t),p.z+t*E];
+        const along=(i%n)*length;
+        const ripple=.35*sin(p.x*.48+p.z*.39+.51*t)+.45*sin(.62*along-.83*t)+.19*sin(p.x*1.77-p.z*1.24);
+        const lift=min(1,max(0,(t+.8)*.42))*(fort?.34:.17)*ripple;
+        return [p.x-t*D,earth(t)+lift,p.z+t*E];
       });
     }
     let start=ring(0);
@@ -810,6 +840,24 @@
         const z=6.6+q()*2;
         const dx=hero&&s>0&&s<16?4:-4;
         palm(b,q,dx,earth(z)-.56,z,5.4+q()*4.7,true);
+      }
+      // Fan-shaped clumps of sea oats settle above the last high-water line.
+      // Keep their geometry in the same opaque draw as the nearby shell bed.
+      const dunes=rand(seed^725661);
+      for(let k=0;k<(fort?7:2);k++){
+        const x=(dunes()-.5)*20,z=3.41+dunes()*4.7,h=earth(z)-.255;
+        const width=.32+dunes()*.8;
+        for(let j=0;j<12;j++){
+          const a=tau*dunes(),d=width*Math.sqrt(dunes());
+          const X=x+d*cos(a),Z=z+d*sin(a),Y=h+(Z-z)*.215;
+          const tip=.35+.54*dunes(),lean=.41*dunes();
+          const col=pick(dunes,[0x858042,0x948738,0x9a963c,0xb39a54,0x717029]);
+          const m=.056;
+          const L=[X+.28*lean*cos(a),Y+tip*.68,Z+.21*lean*sin(a)];
+          const R=[L[0]+.036,L[1],L[2]+.017];
+          b.face([X-m,Y,Z-m*cos(a)],[X+m,Y,Z+m*cos(a)],R,L,col);
+          b.face(L,R,[X+lean*cos(a)+.12,Y+tip,Z+lean*sin(a)],null,col);
+        }
       }
       const crag=rock||sin(s*.093+isle.seed)>.37||hero&&s<0;
       if(crag){

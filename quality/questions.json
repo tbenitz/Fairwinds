@@ -9,7 +9,10 @@
     "Does the water gradually get darker?",
     "Do the waves look repetitive?",
     "Does the foam look natural?",
-    "Does the sunlight reflect realistically?"
+    "Does the sunlight reflect realistically?",
+    "Can you see sand between the coral heads?",
+    "Do the reflections move with the ripples?",
+    "Does the reef fade naturally into the distance?"
   ],
   [
     "Can you see the wood grain?",
@@ -20,7 +23,9 @@
     "Can you see the individual rope fibers?",
     "Does the sail look like actual fabric?",
     "Does anything look like a basic shape?",
-    "Are the textures blurry when you get close?"
+    "Are the textures blurry when you get close?",
+    "Does the sail keep a steady color as it moves?",
+    "Does the grain follow the length of each board?"
   ],
   [
     "Does the beach look like actual sand?",
@@ -40,7 +45,8 @@
     "Do the clouds look repetitive?",
     "Can you see shadows from the clouds?",
     "Does the horizon look natural?",
-    "Does the sunlight look believable?"
+    "Does the sunlight look believable?",
+    "Do you see repeated outlines on cloud edges?"
   ],
   [
     "Is nighttime too dark?",
@@ -58,7 +64,8 @@
     "Do the sails react to the wind?",
     "Do waves affect the boat naturally?",
     "Does the wake follow the boat correctly?",
-    "Does the camera make you uncomfortable?"
+    "Does the camera make you uncomfortable?",
+    "Does the boat ride smoothly over waves at high speed?"
   ],
   [
     "Does the game feel smooth?",

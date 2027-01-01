@@ -49,7 +49,7 @@ window.World=function(canvas){
  }
  resize();addEventListener('resize',resize);
  const setView=(view)=>{Object.assign(opt,{view,yaw:0,pitch:0,zoom:1});dirty=true;};
- const tmp=V(),aim=V(),rot=new T.Euler(0,0,0,'YXZ');
+ const tmp=V(),moonFill=new T.Color(.43,.625,1),aim=V(),rot=new T.Euler(0,0,0,'YXZ');
  const look=(s,t)=>{
   const v=opt.view,a=-s.heading;let fov=opt.fov;
   const aspect=camera.aspect;
@@ -66,7 +66,7 @@ window.World=function(canvas){
    if(aspect<1.24&&v==='chase')radius*=Math.min(1.45,1.24/aspect);
    let range=radius*Math.cos(theta);
    camera.position.set(range*Math.sin(ang),Math.max(.34,h+radius*Math.sin(theta)),range*Math.cos(ang));
-   aim.set(0,h+boat.position.y*opt.bob,0);
+   aim.set(0,h+boat.position.y*opt.bob*(v==='surface'?.12:.53),0);
    camera.lookAt(aim);
   };
   switch(v){
@@ -85,7 +85,12 @@ window.World=function(canvas){
    case 'sail':aboard([1.29,2.41,2.58],[0,6,-.87],75);break;
    case 'cabin':aboard([0,.65,.56],[0,.44,-2.1],89);break;
    case 'orbit':around(.64+t*.068,29+4*Math.sin(.08*t),8+5*Math.sin(.12*t),5.4,false);break;
-   case 'surface':around(-1.11,28,.61+boat.position.y,4.5);break;
+   case 'surface':{
+    around(-1.11,28,.84,4.5);
+    const lift=sea.h(camera.position.x,camera.position.z);
+    camera.position.y=Math.max(lift+.28,camera.position.y+.42*opt.bob*lift);
+    camera.lookAt(aim);break;
+   }
    case 'shore':{
     let nearest=FW.islands.slice().sort((i,j)=>Math.hypot(s.x-i.x,s.z-i.z)-Math.max(i.rx,i.rz)-Math.hypot(s.x-j.x,s.z-j.z)+Math.max(j.rx,j.rz))[0];
     let d=V(nearest.x-s.x,0,nearest.z-s.z).normalize();
@@ -110,7 +115,7 @@ window.World=function(canvas){
   camera.fov=clamp(fov,23,105);camera.updateProjectionMatrix();camera.updateMatrixWorld();
   sky.position.copy(camera.position);
  };
- let previous=null,priorTime=0,wx=0,wz=0;
+ let refresh=0,previous=null,priorTime=0,wx=0,wz=0;
  const render=(s,t,force=false)=>{
   frames++;renderer.info.reset();const w=s.weather,u=uniforms,under=opt.view==='reef';
   const astro=FW.sky(s);const sunlight=u.sun.value.fromArray(astro.sun),moon=u.moon.value.fromArray(astro.moon);
@@ -133,24 +138,33 @@ window.World=function(canvas){
   else scene.fog.color.setRGB(haze.x,haze.y,haze.z,T.SRGBColorSpace);
   u.hazeDensity.value=.00029+fog*.0061+rain*.00114;
   scene.fog.density=under?.084:u.hazeDensity.value;
-  scene.environmentIntensity=.022+day*.51+moonLight*.052;
+  scene.environmentIntensity=.026+day*.506+night*.059+moonLight*.081;
   sun.position.copy(sunlight.y>0?sunlight:moon);sun.position.y=Math.max(.07,sun.position.y);
   sun.position.normalize().multiplyScalar(42);
-  sun.color.setRGB(1,.945-.536*dusk,.83-.613*dusk).lerp(new T.Color(0x8ab9ff),night);
-  sun.intensity=(smooth(sunlight.y,-.035,.29)*2.81+.44*moonLight)*(1-.72*rain-.22*cloud)+flash*4;
+  sun.color.setRGB(1,.945-.536*dusk,.83-.613*dusk).lerp(moonFill,night);
+  sun.intensity=(smooth(sunlight.y,-.035,.29)*2.81+.83*moonLight)*(1-.72*rain-.22*cloud)+flash*4;
   amb.color.setRGB(.56+.22*dusk,.736-.165*dusk,1-.45*dusk);
-  amb.intensity=.082+day*1.22+moonLight*.243+flash*2.1;
+  amb.intensity=.082+day*1.22+night*.123+moonLight*.382+flash*2.1;
   sea.update(s,t,boat,under);
-  yacht.update({time:t,reset:previous!==s,windAngle:s.windAngle??FW.wrap(w.windDir-s.heading),windSpeed:s.apparentSpeed??w.windSpeed,trim:s.trim,reef:s.reef,sails:s.sails,wet:rain,night,steer:s.rudder});
-  coast.update({x:s.x,z:s.z,time:t,night,windSpeed:w.windSpeed,windDir:w.windDir});
   look(s,t);
+  yacht.update({time:t,reset:previous!==s,windAngle:s.windAngle??FW.wrap(w.windDir-s.heading),windSpeed:s.apparentSpeed??w.windSpeed,trim:s.trim,reef:s.reef,sails:s.sails,wet:rain,night,steer:s.rudder,interior:['cabin','helm','deck','bow','sail'].includes(opt.view)||camera.position.length()<14});
+  coast.update({x:s.x,z:s.z,time:t,night,windSpeed:w.windSpeed,windDir:w.windDir});
   sea.surf.update(s,camera,coast,opt.view,previous!==s||dirty);previous=s;
   sky.visible=!under;camera.far=under?38:6650;camera.updateProjectionMatrix();
   scene.background=under?scene.fog.color:null;
   life.update(t,s,camera,under,day);
-  renderer.shadowMap.enabled=opt.quality>0;
-  renderer.shadowMap.needsUpdate=opt.quality>0&&(force||dirty||frames%[4,3,2,1][opt.quality]===0);
-  if(!under)sea.reflect(renderer,camera,sky,opt.quality,frames,force||dirty);
+  renderer.shadowMap.needsUpdate=false;
+  if(!under)sky.prepare(renderer,camera,force||dirty);
+  const inside=opt.view==='cabin';
+  const cast=opt.quality>0&&!inside&&!under;
+  renderer.shadowMap.enabled=cast;
+  // Avoid scheduling an extra coast pass and the moving shadow on the
+  // same frame when using Balanced or High.
+  const interval=[1,3,2,1][opt.quality];
+  if(force||dirty)refresh=frames;
+  if(!under)sea.reflect(renderer,camera,sky,inside?0:opt.quality,frames,force||dirty);
+  renderer.shadowMap.needsUpdate=cast&&(force||dirty||(frames-refresh)%interval===1%interval);
+
   renderer.render(scene,camera);dirty=false;
  };
  const photo=(s,t,hd=false,reference=false)=>{
@@ -161,6 +175,6 @@ window.World=function(canvas){
   return url;
  };
  const stats=()=>({width:canvas.width,height:canvas.height,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries,heapMB:performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576):null,deviceGB:navigator.deviceMemory||null,renderer:renderer.getContext().getParameter(renderer.getContext().RENDERER)});
- return {opt,canvas,render,resize,setView,photo,stats,camera,renderer,scene,sea,boat};
+ return {opt,canvas,render,resize,setView,photo,stats,camera,renderer,scene,sea,boat,needsDraw:()=>dirty};
 };
 })();

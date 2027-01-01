@@ -35,42 +35,73 @@
       patch(c,gold,[[.24,-.78],[.48,-.48],[.65,-.13],[.8,.42],[.18,.48]]);
       patch(c,color,[[-1,.77],[.2,.58],[1,.52],[.51,.74],[-.26,.93]]); c.restore();
     };
-    // Quarter-sawn teak. Grain bends around mineral streaks. Board ends
-    // are staggered, caulked, then individually plugged at the fasteners.
-    const teakMap=art(2048,2048,(c,w,h)=>{
-      const pb=128, img=c.createImageData(w,h), data=img.data;
-      const grain=new Float32Array(w),phase=[],tone=[],end=[];
-      for(let i=0;i<w;i++)grain[i]=(rand()-.5)*42 + 9*sin(i*.42) + 8*sin(i*.15)+6*sin(i*.048);
-      for(let i=0;i<16;i++){phase.push(rand()*tau);tone.push(rand()*26-13);end.push(Math.floor(rand()*h))}
-      for(let y=0;y<h;y++){
-        const t=y*tau/h;
-        for(let i=0;i<16;i++){
-          const p=phase[i], u=t+p, bend=3.5*sin(4*t+p)+10*sin(u)+2*sin(7*u)+.8*cos(11*t-p);
-          const wear=7*sin(4*t+p)+4*cos(t*9+p), darker=5*sin(t-2*p);
-          for(let a=0;a<pb;a++){
-            const x=i*pb+a, j=(y*w+x)*4;
-            const s=x+bend+.085*a*sin(2*u)+.9*sin(a*.12+t*2);
-            const g=s|0, col=mix(grain[g&2047],grain[(g+1)&2047],s-Math.floor(s));
-            const v=tone[i]+wear+(rand()-.5)*18+col*1.21;
-            const e=min(a,pb-a,abs(y-end[i]));
-            const f=e<=2 ? .19:e<=3 ? .55:e<=5?1.13:e<10 ? .96:1;
-            data[j]=(175+v)*f;data[j+1]=(117+v+darker)*f;data[j+2]=(68+v*.87+darker)*f;data[j+3]=255;
+    // Saw two timber sheets from a warped grain field. Long pores and broad
+    // bands follow the cut. The centre of each growth ring moves as the saw
+    // crosses the grain. The varnished joinery has no deck caulking.
+    function timber(size,boards){
+      return art(size,size,(c,w,h)=>{
+        const count=boards?16:4,pb=w/count,img=c.createImageData(w,h),data=img.data;
+        let state=boards?91732:42798;
+        const random=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
+        const fibres=Float32Array.from({length:4096},()=>random()-.5);
+        const smooth=x=>x*x*(3-2*x);
+        const noise=x=>{const j=Math.floor(x);return mix(fibres[j&4095],fibres[(j+1)&4095],smooth(x-j))};
+        const cuts=[];
+        for(let b=0;b<count;b++){
+          const length=357*b+39,tilt=random()-.5,base=30+random()*pb*.74;
+          const colour=(random()-.5)*(boards?32:11),gold=random()*14-7;
+          const knot=random()*h,knotted=random()<.32,phase=tau*random(),end=(random()*h)|0;
+          cuts.push(end);
+          for(let y=0;y<h;y++){
+            const s=y/h*tau,l=y*.014;
+            const wave=sin(2*s+phase)*4+cos(s+phase)*10+sin(s*5+phase)*1.15;
+            const ky=(y-knot)/(boards?76:160);
+            const bend=Math.exp(-ky*ky);
+            const width=1+.057*sin(s+phase)+.028*cos(2*s-phase);
+            const dEnd=abs(y-end);
+            const wax=noise(l+length)*.49+noise(l*.16+length)*1.43;
+            for(let i=0;i<pb;i++){
+              const dx=i-base;
+              const q=(b*pb+i+y*w)*4;
+              const knotWarp=knotted?dx*bend*18/(13+abs(dx)):0;
+              const cut=length+i*width+wave+tilt*i*sin(s)*.16-knotWarp+wax*.51;
+              const rings=boards?cut*.81+2.3*noise(.09*cut)+.26*wave:sqrt((i-base+wave)**2+(.39*pb+.26*pb*sin(s+phase))**2);
+              const layers=.063*rings+.012*cut+.133*noise(cut*.09)+wax*.019;
+              const heart=2*abs(layers-Math.floor(layers)-.5);
+              const band=noise(cut*.036)*25+noise(cut*.131)*16+noise(.336*cut+wax*.25)*15;
+              const wisps=noise(1.1*cut+wax*.16);
+              const fleck=noise(cut*1.44+wax*.3)*.8+noise(.071*y+length+i*17)*.34;
+              const pores=Math.max(0,fleck-.254)*69;
+              const dark=knotted?Math.exp(-ky*ky*13-dx*dx*.023)*55:0;
+              const figuring=(boards?.89:1.36)*(7-13*heart-13*heart**8);
+              const v=colour+band+figuring+wisps*10-pores-dark+(random()-.5)*10;
+              let red=boards?166+v:145+v,green=boards?118+.87*v+gold:80+.74*v+gold,blue=boards?78+.66*v+gold:43+.52*v;
+              if(boards){
+                const dist=min(i,pb-i,dEnd*1.88);
+                const pitch=32+random()*7;
+                const seam=smooth(sat((dist-1.8)*.99));
+                const lip=dist>3.35&&dist<4.75?9:0;
+                red=mix(pitch,red+lip,seam);green=mix(pitch-1,green+lip,seam);blue=mix(pitch-4,blue+lip,seam);
+              }
+              data[q]=red;data[q+1]=green;data[q+2]=blue;data[q+3]=255;
+            }
           }
         }
-      }
-      c.putImageData(img,0,0);
-      for(let i=0;i<16;i++)for(const x of [i*pb+24,i*pb+pb-24])for(const y of [end[i]-31,end[i]+31]){
-        for(const dy of [-h,0,h]){
-          c.fillStyle='#8d5c34aa';c.strokeStyle='#452c1a88';c.lineWidth=1.1;
-          c.beginPath(); c.arc(x,y+dy,6.7,0,tau);c.fill();c.stroke();
-          stroke(c,'#deac7644',2,[[x-4,y+dy-2],[x+5,y+dy+1]]);
+        c.putImageData(img,0,0);
+        if(boards)for(let i=0;i<count;i++)for(const x of [i*pb+25,i*pb+pb-25])for(const y of [cuts[i]-30,cuts[i]+30]){
+          for(const dy of [-h,0,h]){
+            c.fillStyle='#995b3399';c.strokeStyle='#321c1488';c.lineWidth=1.15;
+            c.beginPath(); c.ellipse(x,y+dy,7.5,3.45,0,0,tau);c.fill();c.stroke();
+            stroke(c,'#e7ac7666',1,[[x-5,y+dy-1],[x+6,y+dy+1]]);
+          }
         }
-      }
-      for(let i=0;i<4700;i++){
-        const x=rand()*w,y=rand()*h;
-        stroke(c,rand()<.5?'#522e2026':'#fff3c92a',rand()*1.8,[[x,y],[x+rand()*3-1.5,y+rand()*74]]);
-      }
-    },true);
+        for(let i=0;i<11000;i++){
+          const x=random()*w,y=random()*h;
+          stroke(c,random()<.55?'#371b0e36':'#ffe9b02a',random()*1.7,[[x,y],[x+random()*2-1,y+random()**3*83]]);
+        }
+      },true);
+    }
+    const teakMap=timber(2048,true),veneer=timber(1024,false);
     const hullMap=art(2048,256,(c,w,h)=>{
       const grad=c.createLinearGradient(0,0,0,h);
       for(const [p,color] of [[0,'#0a1827'],[.07,'#17334a'],[.46,'#103451'],[.88,'#08223a'],[1,'#051125']])grad.addColorStop(p,color);
@@ -108,8 +139,8 @@
     });
     const coat=std(0xf4f0e2,.32), black=std(0x14202a,.57), navy=std(0x102941,.35),
       cushion=std(0xece5d3,.83), gold=std(0xf0ad47,.29,.56), ochre=std(0xe39124,.6),
-      teak=std(0xffffff,.56,0,{map:teakMap,bumpMap:teakMap,bumpScale:.008}),
-      mahogany=std(0x9a5328,.36), alloy=std(0xc8d0d4,.28,.51),
+      teak=std(0xffffff,.56,0,{map:teakMap,bumpMap:teakMap,bumpScale:.023}),
+      mahogany=std(0xfff6eb,.33,0,{map:veneer,bumpMap:veneer,bumpScale:.024,roughnessMap:veneer}), alloy=std(0xc8d0d4,.28,.51),
       chrome=std(0xd3dce1,.18,.83), rope=std(0xffffff,.82,0,{map:ropeMap}),
       crimson=std(0xbb422d,.65), azure=std(0x29597c,.76), glass=std(0x36546a,.14,.37),
       windowMat=new T.MeshPhysicalMaterial({color:0x7294a9,transparent:true,opacity:.31,roughness:.09,side:T.DoubleSide,depthWrite:false}),
@@ -120,6 +151,10 @@
     port.emissive.set(0xff0d00);starboard.emissive.set(0x08ff81);
     lamp.emissive.set(0xffd98a);cockpitLamp.emissive.set(0xff4c09);
     // Batch fixed parts per material, preserving indexed vertices and UVs.
+    const saloon=new T.Group();
+    saloon.name='Interior joinery';
+    group.add(saloon);
+    let batch=group;
     const layers=new Map();
     // Bevel soft furnishings with a rounded-box projection and smooth normals.
     function upholstery(m,x,y,z,w,h,d,r,ry=0,rz=0){
@@ -144,14 +179,14 @@
     function shadow(x,y,z,w,d,slope=0){
       include(new T.PlaneGeometry(w,d).rotateX(-PI/2-slope).translate(x,y,z),shade);
     }
-    function include(g,m,parent=group){
+    function include(g,m,parent=batch){
       if(!layers.has(parent))layers.set(parent,new Map());
       const parts=layers.get(parent);
       if(!parts.has(m))parts.set(m,[]);
       parts.get(m).push(g);
     }
     function mesh(g,mat,parent){
-      const obj=new T.Mesh(g,mat);obj.castShadow=!mat.transparent;obj.receiveShadow=true;parent.add(obj);return obj;
+      const obj=new T.Mesh(g,mat);obj.castShadow=!mat.transparent&&parent!==saloon;obj.receiveShadow=true;parent.add(obj);return obj;
     }
     function combine(){
       for(const [parent,parts] of layers)for(const [m,geos] of parts){
@@ -177,9 +212,18 @@
     }
     function box(m,x,y,z,w,h,d,parent,rx=0,ry=0,rz=0){
       const g=new T.BoxGeometry(w,h,d);
-      if(m===teak){
-        const a=g.attributes.position, u=g.attributes.uv;
-        for(let i=0;i<a.count;i++)u.setXY(i,(x+a.getX(i))/1.48,(z+a.getZ(i))/3.2);
+      if(m===teak||m===mahogany){
+        const a=g.attributes.position,u=g.attributes.uv,n=g.attributes.normal;
+        const cross=m===teak?1.48:.88,length=m===teak?3.2:1.94;
+        for(let i=0;i<a.count;i++){
+          const px=x+a.getX(i),py=y+a.getY(i),pz=z+a.getZ(i);
+          const along=abs(n.getX(i))>.5,flat=abs(n.getY(i))>.5;
+          let widthCoord=flat?px:along?py:px,grainCoord=flat||along?pz:py;
+          if((flat&&w>d&&m===mahogany)||(!flat&&!along&&w>h)){
+            widthCoord=flat?pz:py;grainCoord=px;
+          }
+          u.setXY(i,widthCoord/cross+(flat?.029:.133),grainCoord/length);
+        }
       }
       include(g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z),m,parent);
     }
@@ -281,6 +325,7 @@
       rod(chrome,[s*.84,.36,5.214],[s*.84,.286,5.47],.026);
     }
     for(let k=0;k<3;k++)rod(alloy,[-.23,.17-k*.22,5.79],[.23,.17-k*.22,5.79],.024);
+    batch=saloon;
     // Cabin, with open companionway, hatches, glazing and a small chart table.
     box(teak,0,-.541,-.63,1.84,.05,3.91);
     box(mahogany,0,.267,-2.545,1.865,1.7,.075);
@@ -331,6 +376,7 @@
     })});
     include(grid(1,1,(u,v)=>[mix(-.64,.64,u),mix(.247,.99,v),-2.446]),chart);
     for(const s of sides){
+      batch=saloon;
       box(mahogany,s*.924,.206,-.67,.058,1.57,3.93);
       box(mahogany,s*.654,-.306,-1.21,.52,.52,2.4);
       for(let k=0;k<3;k++){
@@ -351,13 +397,25 @@
       box(mahogany,s*.79,.89,-.67,.295,.28,3.75);
       for(let i=0;i<5;i++){
         const z=i*.686-2.013;
-        box(teak,s*.64,.91,z,.018,.216,.654);
-        orb(gold,s*.62,.89,z-.23,.018);
+        box(mahogany,s*.64,.91,z,.018,.216,.654);
+        for(const y of [.812,1.008])box(mahogany,s*.621,y,z,.023,.018,.653);
+        for(const e of [-.318,.318])box(mahogany,s*.621,.91,z+e,.023,.191,.019);
+        rod(gold,[s*.627,.89,z-.23],[s*.604,.89,z-.23],.026);
+        orb(gold,s*.601,.89,z-.23,.019);
       }
       box(coat,s*.644,.225,1.192,.56,1.655,.072);
       box(mahogany,s*.401,.216,.896,.064,1.45,.69);
       box(mahogany,s*.383,.97,1.245,.058,1.077,.095);
       for(let j=0;j<4;j++)box(teak,0,-.309+j*.252,.695+j*.149,.771,.053,.187);
+      for(const z of [-2.369,-1.603,-.818,-.053,.51])box(mahogany,s*.878,.38,z,.044,.65,.029);
+      for(const z of [-2.0,-1.2,-.4]){
+        box(mahogany,s*.393,-.249,z,.023,.386,.754);
+        for(const y of [-.41,-.089])box(mahogany,s*.372,y,z,.024,.014,.75);
+        for(const a of [-.361,.361])box(mahogany,s*.372,-.25,z+a,.024,.343,.018);
+        rod(gold,[s*.388,-.145,z],[s*.366,-.145,z],.029);
+        ring(gold,s*.359,-.147,z,.021,.004,undefined,0,PI/2);
+      }
+      batch=group;
       // Side windows taper inward with the coach roof.
       const pane=(u,v)=>[s*(1.013-.114*v),1.045+v*.464,mix(-2.583,1.245,u)];
       for(const [y0,y1,m] of [[0,.32,coat],[.32,.853,windowMat],[.853,1,coat]]){
@@ -378,6 +436,10 @@
       box(cockpitLamp,s*.812,1.45,1.308,.119,.047,.021);
     }
     box(coat,0,1.521,-.998,1.849,.086,3.221);
+    batch=saloon;
+    const headliner=std(0xffebca,.66);
+    box(headliner,0,1.476,-.998,1.829,.01,3.221);
+    batch=saloon;
     // Saloon headliner and mahogany deck beams.
     for(let i=0;i<9;i++)box(mahogany,-.8+i*.20,1.476,-.948,.008,.016,3.003);
     for(const z of [-2.38,-1.49,-.214,.569]){
@@ -392,6 +454,7 @@
       rod(coat,[x,1.27,-2.397],[x+.051,1.304,-2.397],.004);
       rod(coat,[x,1.27,-2.397],[x-.041,1.273,-2.397],.004);
     }
+    batch=group;
     box(mahogany,0,1.587,.444,.929,.057,.476);
     box(teak,0,1.62,.443,.868,.012,.424);
     for(const z of [-2.01,-.252]){
@@ -399,6 +462,7 @@
       box(glass,0,1.619,z,.616,.015,.475);
       for(const s of sides)box(chrome,s*.208,1.641,z-.226,.083,.032,.037);
     }
+    batch=saloon;
     for(const z of [-1.95,-.65,.31]){
       pole(gold,0,1.433,z,.113,.041);pole(lamp,0,1.413,z,.088,.025);
     }
@@ -416,6 +480,7 @@
       box(mahogany,s*.282,.213,-1.54,.013,.036,1.103);
       for(let i=0;i<4;i++)pole(gold,s*.253,.207,-2.002+i*.309,.009,.007);
     }
+    batch=group;
     box(mahogany,0,1.05,-2.856,1.39,.121,.73);
     box(glass,0,1.129,-2.849,1.061,.047,.585);
     // Binnacle, leather wrapped wheel, brass compass and navigation repeater.
@@ -544,6 +609,15 @@
           c.setLineDash([4,4]);
           stroke(c,'#645b4959',2,[plan(0,p+.005),plan(1,p+.074)]);c.setLineDash([]);
         }
+        // Seam tension and faint puckering follow the cut of each panel.
+        for(let i=0;i<count;i++){
+          for(let j=0;j<12;j++){
+            const at=i/count+.006*j;
+            const x=rand()*.55+.2;
+            stroke(c,'#a38e6314',4+rand()*4,[plan(x,at+.055*x),plan(1,at+.065)]);
+            stroke(c,'#fffffd38',3+rand()*2,[plan(x,at+.056*x+.003),plan(1,at+.069)]);
+          }
+        }
         // Individual threads and small in-weave variations.
         for(let i=0;i<w;i+=3)stroke(c,'#80603813',1,[[i,0],[i,h]]);
         for(let j=0;j<h;j+=3)stroke(c,'#80603810',1,[[0,j],[w,j]]);
@@ -592,6 +666,15 @@
       m.customProgramCacheKey=()=>jib?"jib":"main";
       m.onBeforeCompile=shader=>{
         const code=T.ShaderChunk.lights_physical_pars_fragment;
+        shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float u=vMapUv.x, v=vMapUv.y;
+          float tension=sin(v*117.+u*1.9+3.42*sin(v*37.+u*3.21));
+          float fold=sin(v*46.-u*4.3+2.6*sin(v*13.));
+          float hem=smoothstep(.0,.023,v);
+          diffuseColor.rgb*=.854+.113*hem+.033*fold+.023*tension;
+          diffuseColor.rgb+=vec3(.038,.033,.022)*sin(u*4.73+.22*fold);
+        `);
         // Stencil the sail number separately on each face of the cloth.
         if(!jib){
           const stamp=T.ShaderChunk.map_fragment.replace(
@@ -602,7 +685,7 @@
         }
         shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_pars_fragment>',code.replace(
           'vec3 irradiance = dotNL * directLight.color;',
-          'vec3 irradiance = (dotNL + 0.42 * max(0.0, -dot(geometryNormal, directLight.direction))) * directLight.color;'
+          'vec3 irradiance = (dotNL + 0.51 * max(0.0, -dot(geometryNormal, directLight.direction))) * directLight.color;'
         ));
       };
       return m;
@@ -612,7 +695,12 @@
       const geom=grid(NX,NY,(u,v)=>[0,v,u,u*chord(v,jib)+(jib ? .983*v:0),v]);
       geom.attributes.position.setUsage(T.DynamicDrawUsage);
       geom.boundingSphere=new T.Sphere(V(0,6,0),10);
-      return mesh(geom,cloth(jib),jib?group:boom);
+      const sail=mesh(geom,cloth(jib),jib?group:boom);
+      sail.name=jib?'Jib':'Mainsail';
+      // A moving two-sided membrane must never read the previous pose's
+      // shadow. Keep casting onto the deck, shade the cloth by transmission.
+      sail.receiveShadow=false;
+      return sail;
     }
     const mainsail=makeSail(false),jib=makeSail(true);
     function movingLine(m,r){
@@ -641,9 +729,40 @@
     const vane=mesh(grid(9,2,(u,v)=>[u,v,0]),ochre,group);
     for(const flag of [ensign,vane])flag.frustumCulled=false;
     combine();
+    // Soft contact shadows in the saloon, evaluated in the boat frame.
+    for(const mesh of saloon.children)if(mesh.isMesh&&mesh.material.isMeshStandardMaterial){
+      const m=mesh.material=mesh.material.clone();mesh.receiveShadow=false;
+      m.customProgramCacheKey=()=>'saloon';
+      m.onBeforeCompile=shader=>{
+        shader.vertexShader='varying vec3 cabinPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ncabinPoint=position;');
+        shader.fragmentShader='varying vec3 cabinPoint;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec3 p=cabinPoint;
+          float x=abs(p.x);
+          float sides=1.-smoothstep(.0,.137,abs(x-.877));
+          float back=1.-smoothstep(.01,.235,p.z+2.49);
+          float floorLine=1.-smoothstep(.0,.122,p.y+.514);
+          float underShelf=1.-smoothstep(.01,.21,abs(p.y-.754));
+          float seat=1.-smoothstep(.0,.11,abs(p.y-.065));
+          float dark=sides*(underShelf*.81+seat*.69)+back*.56+floorLine*smoothstep(.13,.39,x)*.7;
+          dark+=smoothstep(.68,.965,x)*(1.-smoothstep(.13,.43,p.y))*.55;
+          outgoingLight*=vec3(1.09,1.015,.895)*max(.235,1.-dark);
+          float cush=(1.-smoothstep(.072,.19,abs(p.y-.071)))*smoothstep(.55,.793,x);
+          float below=1.-smoothstep(.05,.145,p.y);
+          outgoingLight*=max(.31,1.-.52*cush-.19*below);
+          float glow=0.;
+          for(int j=0;j<3;j++){
+            vec3 d=p-vec3(0.,1.363,j==0?-1.95:(j==1?-.65:.31));
+            glow+=1./(.29+dot(d,d));
+          }
+          outgoingLight+=diffuseColor.rgb*vec3(1.,.644,.344)*glow*.14*(1.-clamp(dark,.0,.76));
+          #include <opaque_fragment>
+        `);
+      };
+    }
     const teakDry=new T.Color(0xffffff),teakWet=new T.Color(0xb39276);
     let gaugeState='',sheetAngle=0,prevTime=null;
-    function update({time=0,reset=false,windAngle=1,windSpeed=12,trim=.5,reef=0,sails=true,wet=0,night=0,steer=0}={}){
+    function update({time=0,reset=false,windAngle=1,windSpeed=12,trim=.5,reef=0,sails=true,wet=0,night=0,steer=0,interior=false}={}){
+      saloon.visible=interior;
       const dt=reset||prevTime===null||time<prevTime?Infinity:time-prevTime;prevTime=time;
       const side=windAngle<0?1:-1,pressure=sat(windSpeed/11)*sat((abs(windAngle)-.1)/.65),flap=1-pressure;
       const t=time%2000,area=sails?max(.02,1-.86*reef):.012;
@@ -697,7 +816,7 @@
       wheel.rotation.z=-steer*1.296;
       teak.color.copy(teakDry).lerp(teakWet,wet);teak.roughness=.58-.38*wet;
       coat.roughness=.32-.14*wet;navy.roughness=.34-.12*wet;
-      lamp.emissiveIntensity=.06+night*3;cockpitLamp.emissiveIntensity=.05+night*2;
+      lamp.emissiveIntensity=.83+night*2.5;cockpitLamp.emissiveIntensity=.05+night*2;
       port.emissiveIntensity=starboard.emissiveIntensity=.062+night*3.42;
       const knots=windSpeed.toFixed(1),degree=Math.round(abs(windAngle)*180/PI),s=windAngle<0?'P':'S';
       const key=[knots,degree,s,night>.54].join(',');
@@ -711,6 +830,6 @@
       }
     }
     update();prevTime=null;
-    return {group,update};
+    return {group,update,saloon,mainsail,jib};
   };
 })();

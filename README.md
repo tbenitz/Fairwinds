@@ -6,6 +6,14 @@ Sail the Florida Keys aboard a 36-foot cruising sloop. The first passage starts 
 
 [Play Fairwinds](https://tbenitz.github.io/Fairwinds/) · [Coral cove](https://tbenitz.github.io/Fairwinds/?review=cove) · [Breaking waves](https://tbenitz.github.io/Fairwinds/?review=surf) · [Cloud drift](https://tbenitz.github.io/Fairwinds/?review=clouds) · [Underwater reef](https://tbenitz.github.io/Fairwinds/?review=reef)
 
+## New in 0.3
+
+Open the [sunset reflections](https://tbenitz.github.io/Fairwinds/?review=sunset), [mainsail](https://tbenitz.github.io/Fairwinds/?review=sail), [teak deck](https://tbenitz.github.io/Fairwinds/?review=deck), [cabin](https://tbenitz.github.io/Fairwinds/?review=cabin), [moonlit water](https://tbenitz.github.io/Fairwinds/?review=night) or [accelerated passage](https://tbenitz.github.io/Fairwinds/?review=passage). Each opens a temporary scene. **Esc** returns to your passage.
+
+Sailcloth casts a shadow on the deck and uses transmitted light on its reverse face. Reflected scenery follows the camera and ripples. The deck has plugged and caulked planks, while the cabin uses varnished wood, framed cabinets and warm lighting. New wet sand, tide marks and coastal grasses follow the shore.
+
+At high speed the chart, route and reef stay tied to your actual simulated position. The animation clock limits wave encounters and smooths the hull response. Balanced mode reuses cloud lighting across small camera movements and spends more geometry on the water near rocks.
+
 ## Start a passage
 
 Open `index.html` in Chrome with WebGL 2 enabled. The boat, coastline, weather presets, audio and renderer are included locally. No account, package installation or server is required. Sound starts when you select the speaker.
@@ -29,17 +37,17 @@ Open `index.html` in Chrome with WebGL 2 enabled. The boat, coastline, weather p
 
 ## Review a visual change
 
-Open **Settings → Review graphics** or `quality/review.html`. Choose one of 17 scenes. Rocky shoreline, Coral cove and Cloud drift start in motion. Use **Freeze**, **Animate** and **Reset** to inspect the same moment. The links above open directly in motion. Use **Return to review** to show the controls or **Esc** to sail. Review uses a temporary boat and clock, leaving the passage untouched.
+Open **Settings → Review graphics** or `quality/review.html`. Choose one of 17 scenes. Scenes start in motion and offer questions relevant to the view. Use **Freeze**, **Animate** and **Reset** to inspect the same moment. The links above open directly in motion. Use **Return to review** to show the controls or **Esc** to sail. Review uses a temporary boat and clock, leaving the passage untouched.
 
 1. Pick a simple question such as “Can you see the wood grain?” Choose a rating and optionally write a comment.
-2. Try **Compare v0.1** on scenes 01, 02, 03, 04, 08, 11 and 14. Drag the split between the original release and the current game. Both use the same fixed camera, time and 960 × 540 resolution. Your own saved comparison takes priority.
+2. Select **Release 0.2** on any scene, or **Release 0.1** on scenes 01, 02, 03, 04, 08, 11 and 14. Press **Compare** and drag the split. Release comparisons use the fixed view at one second and 960 × 540 resolution. Your own saved frame takes priority when available.
 3. Select **Save before** to keep a local baseline for that scene. Return to the same scene on the same device after an update and select **Compare** to drag the split. Use the same graphics quality and window size.
 4. Select **Mark image** and draw over a capture to point out a problem.
 5. Select **Export JSON** before leaving the page. The file includes the answers from this session, scene captures, area to investigate, camera transforms, simulated conditions and recent frame statistics. Nothing is posted to GitHub.
 
 ![The animated sky at sunset](quality/reference-images/scene-04.jpg)
 
-## Water and weather in 0.2
+## Water and weather
 
 ![Shallow water at Loggerhead Key](quality/reference-images/scene-16.jpg)
 
@@ -57,6 +65,6 @@ The landmarks, shoreline meshes, reefs, depth contours and harbor are procedural
 
 ## Development
 
-- Run `node --test tests/simulation.cjs tests/surf.cjs` for navigation, sailing, astronomy, time acceleration, saves, weather, rock contours and wave alignment.
+- Run `node --test tests/simulation.cjs tests/surf.cjs tests/motion.cjs` for navigation, sailing, astronomy, time acceleration, saves, weather, rock contours, wave alignment, fast travel and review prompts.
 - Run `node tools/standalone.cjs` to produce a portable HTML build. Building is optional.
 - Follow [the review guide](AGENTS.md) for screenshots, visual regression checks and release setup.

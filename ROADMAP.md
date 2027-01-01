@@ -1,12 +1,14 @@
 # Fairwinds development roadmap
 
-## Florida Keys · 0.2
+## Florida Keys · 0.3
 
 The playable Florida Keys passage covers six stops, a single cruising yacht and a continuous local sea. It includes manual steering, autopilot, sail handling, an interactive chart, all 13 acceleration settings, day and night, local saves and a visual review system.
 
 This build represents the regional prototype. Real coordinates locate the stops, while the illustrative land areas and bottom contours use hand-shaped geometry. Navigation, boat dynamics and cloud lighting are approximations.
 
 The second pass adds foam guided by measured rock contours, refracted shallow water, a shared reef map, a moving 3D cloud bank and 17 repeatable graphics checks.
+
+The third pass addresses temporal stability, sail lighting, cloud structure, shoreline reflections, night exposure, onboard wood and the transition between reef and distant water. The review tool now offers camera-specific prompts and all 17 prior-release comparisons.
 
 ## Next work in order
 

@@ -3,7 +3,7 @@ const fs=require('node:fs'), path=require('node:path');
 const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
 const destination=process.argv[2]||'Fairwinds-Offline.html';
 const base=path.resolve(__dirname,'..','quality','previous');
-const previous=Object.fromEntries(fs.readdirSync(base).filter(f=>/^scene-\d\d\.jpg$/.test(f)).map(f=>
+const previous=Object.fromEntries(['','v02/'].flatMap(prefix=>fs.readdirSync(path.join(base,prefix)).map(f=>prefix+f)).filter(f=>/^(?:v02\/)?scene-\d\d\.jpg$/.test(f)).map(f=>
  ['quality/previous/'+f,'data:image/jpeg;base64,'+fs.readFileSync(path.join(base,f)).toString('base64')]));
 const html=read('index.html')
  .replace('<link rel="stylesheet" href="src/style.css">',()=>'<style>\n'+read('src/style.css')+'\n</style>')

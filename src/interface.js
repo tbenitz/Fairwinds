@@ -183,7 +183,7 @@ function settingsPage(app,show){
  field('GRAPHICS','<select id="quality">'+sel(['Performance','Balanced','High','Ultra'],opt.quality)+'</select>')+
  '<div class="row">'+btn('Auto resolution','adaptive',app.adaptive)+btn('Show FPS','debug',app.perf)+'</div><p id="stats"></p>'+
  slider('fov','FIELD OF VIEW',34,75,opt.fov)+slider('bob','CAMERA MOTION',0,100,opt.bob*100)+slider('sensitivity','LOOK SENSITIVITY',25,200,opt.sensitivity*100)+
- '<h3>Controls</h3><p><kbd>A</kbd> <kbd>D</kbd> steer &nbsp; <kbd>P</kbd> autopilot &nbsp; <kbd>S</kbd> sails</p><p><kbd>G</kbd> chart &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>M</kbd> audio</p><p><kbd>−</kbd> <kbd>+</kbd> speed &nbsp; <kbd>Space</kbd> pause &nbsp; <kbd>H</kbd> hide</p><p><kbd>F8</kbd> graphics review &nbsp; <kbd>Esc</kbd> close</p><p>Fairwinds 0.2 · Florida Keys. Local autosave. The coast and depths are illustrative. For play only.</p>');
+ '<h3>Controls</h3><p><kbd>A</kbd> <kbd>D</kbd> steer &nbsp; <kbd>P</kbd> autopilot &nbsp; <kbd>S</kbd> sails</p><p><kbd>G</kbd> chart &nbsp; <kbd>C</kbd> camera &nbsp; <kbd>M</kbd> audio</p><p><kbd>−</kbd> <kbd>+</kbd> speed &nbsp; <kbd>Space</kbd> pause &nbsp; <kbd>H</kbd> hide</p><p><kbd>F8</kbd> graphics review &nbsp; <kbd>Esc</kbd> close</p><p>Fairwinds 0.3 · Florida Keys. Local autosave. The coast and depths are illustrative. For play only.</p>');
  $('quality').onchange=e=>{opt.quality=+e.target.value;opt.scale=1;app.world.resize()};
  $('adaptive').onclick=()=>{app.adaptive=!app.adaptive;opt.scale=1;app.world.resize();$('adaptive').classList.toggle('active',app.adaptive)};
  $('debug').onclick=()=>{$('debug').classList.toggle('active',app.perf=!app.perf)};

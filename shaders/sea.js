@@ -58,7 +58,22 @@ void main(){
  normalV=normalize(vec3(-slope.x,1.,-slope.y));
  gl_Position=projectionMatrix*viewMatrix*vec4(waterPos,1.);
 }`;
-const fragment=window.airGLSL+window.breakerGLSL+`
+// Use the same distant scattering at the seafloor, surface and horizon.
+window.diveGLSL=`
+vec3 waterColumn(vec3 sight,vec3 source,float t){
+ float elevation=smoothstep(-.54,.43,sight.y);
+ vec3 tint=mix(vec3(.015,.234,.312),vec3(.062,.568,.63),elevation);
+ float angle=dot(sight,normalize(vec3(source.x,.78,source.z)));
+ float through=pow(max(0.,angle),4.);
+ vec2 dir=sight.xz/(1.11-sight.y*.66);
+ float p=dir.x+.43*dir.y+.33*source.x;
+ float rays=sin(p*53.+1.45*sin(p*21.+t*.36)+.83*sin(dir.y*5.1-t*.17));
+ float streak=pow(.5+.5*cos(93.*p+1.59*sin(81.*dir.y+1.48*p+.19*t)+.42*t),5.);
+ tint+=vec3(.056,.144,.16)*(.28+.72*through)*(.38*rays+.34*streak);
+ return tint+vec3(.095,.174,.151)*through;
+}
+`;
+const fragment=window.airGLSL+window.breakerGLSL+window.diveGLSL+`
 varying vec3 waterPos;
 varying vec3 normalV;
 varying float shore;
@@ -69,12 +84,13 @@ uniform sampler2D mirrorMap,reefMap,surfMap;
 vec2 slope(vec2 p){return texture2D(noiseMap,p).gb-.5;}
 float froth(vec2 p){return texture2D(noiseMap,p).a;}
 float caustic(vec2 bed,vec2 ripples,float seconds){
- vec2 p=bed*.084;
+ vec2 p=bed*.077;
  vec2 swell=vec2(noise(p*.91+seconds*.02),noise(p.yx*.83-seconds*.027))-.5;
- vec2 veil=p+(.0021*seconds)+swell*.036+ripples*.008;
+ vec2 veil=p+vec2(.0032,-.0019)*seconds+swell*.053+ripples*.013;
+ veil+=vec2(sin(55.*p.y+seconds*.73),sin(34.*p.x-seconds*.45))*.0025;
  vec2 f=texture2D(surfMap,veil).rg;
  vec2 g=texture2D(surfMap,veil.yx*1.29-.005*seconds+.011*swell).rg;
- return f.g*.67+f.r*.22+g.g*.33+.75*f.r*g.r;
+ return f.g*.61+f.r*.123+g.g*.245+.77*f.r*g.r;
 }
 vec3 shallowLight(vec2 pos,vec3 N,vec3 V,float depth,float range,vec2 chop){
  vec3 ray=refract(-V,N,.7502);
@@ -92,9 +108,12 @@ vec3 shallowLight(vec2 pos,vec3 N,vec3 V,float depth,float range,vec2 chop){
  sand*=.935+.154*banks;
  vec4 reef=texture2D(reefMap,(below+reefOffset)/32.);
  // Distinct channels across the sand interrupt the repeating reef colonies.
- float cover=smoothstep(.21,.48,banks+.14*undulate.y);
+ float cover=smoothstep(.18,.41,banks+.14*undulate.y);
  float coral=reef.a*cover;
- vec3 stone=reef.rgb*vec3(.93,1.04,1.08);
+ vec3 stone=reef.rgb*vec3(1.02,.98,.918);
+ vec2 shadeUV=(below+reefOffset+sun.xz*.43+vec2(.078,.053))/32.;
+ float penumbra=texture2D(reefMap,shadeUV,1.62).a*cover;
+ sand*=1.-.392*penumbra;
  vec3 bed=mix(sand,stone,coral);
  float caustics=caustic(p,undulate+chop,time);
  float strength=(1.-rain*.97)*(1.-fog*.62)*smoothstep(.015,.52,sun.y)*(.22+.78*smoothstep(.04,.76,seaState));
@@ -102,10 +121,11 @@ vec3 shallowLight(vec2 pos,vec3 N,vec3 V,float depth,float range,vec2 chop){
  bed*=.758+.059*day+.113*undulate.x;
  bed+=vec3(.73,.94,.83)*caustics*strength*attenuation*(.535-.247*coral);
  // Absorb red first, then mix in suspended turquoise light.
- float path=max(.015,depth-.28*coral)/max(.63,-ray.y);
+ float path=max(.012,depth-.37*coral)/max(.63,-ray.y);
  vec3 transmit=exp(-vec3(.485,.247,.182)*path);
- vec3 body=mix(vec3(.013,.651,.603),vec3(.0,.403,.558),smoothstep(1.51,6.7,depth));
+ vec3 body=mix(vec3(.009,.622,.563),vec3(.0,.335,.468),smoothstep(.92,6.1,depth+.91*undulate.x));
  vec3 result=mix(body,bed*vec3(.94,1.015,1.02),transmit);
+ result*=1.-.183*coral-.085*penumbra;
  return result;
 }
 void main(){
@@ -126,7 +146,9 @@ void main(){
  vec2 rip=(skew*(p-move*.67)) * vec2(.049,.132);
  vec2 lobe=slope(rip+wave*.008);
  wave+=fine*(.56+rain*.94)+vec2(.588*lobe.x-.809*lobe.y,.809*lobe.x+.588*lobe.y)*.71;
- wave*=.622*gust*clamp(.16+seaState*.76,.21,1.18);
+ wave*=.614*gust*clamp(.294+seaState*.69,.31,1.08);
+ // Small cross-wind ripples remain even in the lee of a quay.
+ wave+=.082*slope((p-move*.375)*vec2(.063,.17)+.008*w);
  vec4 shoreRock=vec4(4.75,0.,0.,0.);
  if(shore<14.)shoreRock=shoreField(pos.xz);
  float edge=max(0.,shoreRock.r);
@@ -139,13 +161,18 @@ void main(){
  vec3 R=reflect(-V,N);
  vec3 col;
  if(under>.5){
-  float rays=pow(sat(dot(normalize(V+N*.29),-sun)),19.);
-  col=mix(vec3(.026,.32,.39),vec3(.51,.85,.85),sat(-V.y*.83+wave.x*1.7+rays));
-  col*=.11+day;
-  col=mix(col,vec3(.075,.442,.477)*(.12+day),smoothstep(9.,31.,range));
+  vec3 view=-V;
+  vec3 medium=waterColumn(view,sun,time);
+  float cosine=sat(dot(N,view));
+  float windowLight=smoothstep(.619,.71,cosine);
+  float angle=sat(dot(view,normalize(vec3(sun.x*.75,.84,sun.z*.75))));
+  vec3 underSurface=vec3(.022,.232,.285)+(.10+.32*windowLight)*vec3(.27,.82,.92)
+     +vec3(.071,.165,.189)*(.36+wave.x+wave.y+cosine)
+     +vec3(.61,.74,.68)*pow(angle,35.);
+  col=mix(underSurface,medium,smoothstep(3.,16.,range))*(.09+day*(.97-rain*.56));
  }else{
   float layer=max(.035,min(min(.065*shore,5.+.01*shore),min(25.+.002*shore,70.)));
-  float depth=max(.056,layer*(.79+.43*noise(p*.006))+pos.y);
+  float depth=max(.056,layer*(.67+.74*noise(p*.006))+pos.y);
   float nv=clamp(dot(N,V),.012,1.);
   vec3 water=mix(vec3(.001,.351,.492),vec3(.006,.109,.206),smoothstep(7.,45.,depth));
   if(depth<13.&&range<280.){
@@ -154,7 +181,7 @@ void main(){
    water=mix(water,bed,visible);
   }
   float shadow=cloudShade(pos.xz);
-  float brightness=.064+day*.958+moonLight*.135;
+  float brightness=.071+day*.951+moonLight*.196+night*.018;
   water*=brightness*shadow*(1.-rain*.49);
   water+=vec3(.061,.033,.029)*dusk;
   float boatZ=-dot(pos.xz,forward),boatX=dot(pos.xz,vec2(-forward.y,forward.x));
@@ -169,13 +196,24 @@ void main(){
   float fr=.021+.928*pow(1.-nv,4.88);
   vec4 proj=mirrorMatrix*vec4(pos.x,0.,pos.z,1.);
   vec2 uv=proj.xy/proj.w*.5+.5;
-  uv+=vec2(N.x*.47+N.z*.33,N.y-1.+N.z*.55+N.x*.54)*vec2(.136,.23)*clamp(38./range,.19,1.);
+  // Project perturbed rays in the actual reflected camera basis.
+  // The projection also rotates with the helm, eliminating a screen-locked smear.
+  vec3 level=vec3(-V.x,V.y,-V.z);
+  vec4 shift=mirrorMatrix*vec4(R-level,0.);
+  vec2 distortion=(shift.xy-shift.w*(2.*uv-1.))*.5*range/max(.45,proj.w);
+  uv+=clamp(distortion,vec2(-.39),vec2(.39))*mix(.102,.045,smoothstep(14.,105.,range));
   if(mirrorActive>.5&&proj.w>0.&&all(greaterThan(uv,vec2(.0)))&&all(lessThan(uv,vec2(1.)))){
+   vec2 edgeFade=smoothstep(vec2(.001),vec2(.044),min(uv,1.-uv));
    vec4 refl=texture2D(mirrorMap,uv);
+   if(refl.a>.018){
+    vec2 blur=vec2(.36,1.17)/vec2(textureSize(mirrorMap,0));
+    refl=.54*refl+.23*(texture2D(mirrorMap,uv-blur)+texture2D(mirrorMap,uv+blur));
+   }
+   refl.a*=edgeFade.x*edgeFade.y;
    vec3 env=sqrt(max(vec3(0.),refl.rgb/(refl.rgb+.71)));
    reflection=mix(reflection,env,refl.a);
-   fr=max(fr,refl.a*.35);
-   water*=1.-refl.a*.25;
+   fr=max(fr,refl.a*.254);
+   water*=1.-refl.a*.225;
   }
   col=mix(water,reflection,fr);
   float facet=smoothstep(.073,.28,-dot(N.xz,normalize(V.xz+vec2(.001))));
@@ -183,9 +221,9 @@ void main(){
   col*=1.-.229*smoothstep(.025,.166,dot(N.xz,V.xz));
   float sdot=sat(dot(R,sun)),mdot=sat(dot(R,moon));
   vec3 glint=mix(vec3(1.,.47,.17),vec3(1.,.953,.847),smoothstep(.0,.44,sun.y));
-  float sunG=pow(sdot,1650.)*3.4+pow(sdot,170.)*.49+pow(sdot,26.)*.18;
+  float sunG=pow(sdot,3120.)*4.5+pow(sdot,215.)*.56+pow(sdot,26.)*.176;
   col+=glint*sunG*(1.-rain)*smoothstep(-.06,.10,sun.y)*shadow;
-  col+=vec3(.66,.81,1.)*moonLight*(pow(mdot,610.)*3.7+pow(mdot,28.)*.61);
+  col+=vec3(.746,.866,1.)*moonLight*(pow(mdot,610.)*3.7+pow(mdot,28.)*.61);
   // Moving water folds over the ledge. The delayed pulse leaves a lace
   // texture in the outwash, with a longer residence time between rocks.
   float intensity=clamp(seaState,.0,1.68);
@@ -255,17 +293,29 @@ window.createSea=(scene,uniforms)=>{
   anchorUV:{value:new T.Vector2()},under:{value:0},mirrorActive:{value:0},hazeDensity:{value:0}
  });
  const material=new T.ShaderMaterial({uniforms,side:T.DoubleSide,toneMapped:false,vertexShader:vertex,fragmentShader:fragment});
- const surface=new T.Mesh(grid(232),material);surface.frustumCulled=false;scene.add(surface);
+ // Dense displacement only near the wash. A smaller exponential grid
+ // maintains short waves under the boat when the horizon is clear.
+ const grids=[grid(120),grid(160),grid(208),grid(244)];
+ const surface=new T.Mesh(grids[1],material);surface.frustumCulled=false;scene.add(surface);
  const plane=new T.Plane(),clip=new T.Vector4(),q=new T.Vector4();
  const reflected=new T.PerspectiveCamera(),target=new T.Vector3(),up=new T.Vector3();
  let last=-99,oldX,oldZ,oldT,prior;
  const h=(x,z)=>waves.reduce((y,v)=>y+v.z*Math.sin(x*v.x+z*v.y+v.w),0);
+ const travel=new T.Vector2(),motion=new T.Vector3();
  function update(s,t,boat,under){
   const a=s.heading,w=s.weather,wind=w.windDir;
   const dir=uniforms.forward.value.set(Math.sin(a),-Math.cos(a));
   const ripple=uniforms.rippleDrift.value;
-  if(s!==prior||t<oldT)ripple.set(0,0);
-  const elapsed=s!==prior||t<oldT?t:t-oldT;
+  const discontinuity=s!==prior||t<oldT||!Number.isFinite(oldT);
+  const elapsed=discontinuity?t:t-oldT;
+  if(discontinuity){ripple.set(0,0);travel.set(s.x%10000,s.z%10000)}
+  // Chart speed can be 10,000x. Keep local swell crossings continuous
+  // on the animation clock, leaving the depth and route in real positions.
+  const dx=discontinuity?0:s.x-oldX,dz=discontinuity?0:s.z-oldZ;
+  const cap=Math.max(.018,elapsed*Math.max(3.64,(s.sog||0)*.614));
+  const factor=Math.min(1,cap/Math.max(.0001,Math.hypot(dx,dz)));
+  const moveX=dx*factor,moveZ=dz*factor;
+  travel.x+=moveX;travel.y+=moveZ;
   ripple.x-=elapsed*Math.sin(wind);ripple.y+=elapsed*Math.cos(wind);
   const sea=uniforms.seaState.value=Math.min(3.8,.13+w.windSpeed*.067);
   uniforms.boatSpeed.value=s.speed;
@@ -275,33 +325,49 @@ window.createSea=(scene,uniforms)=>{
    const m=close[i];if(!m){p.set(5e4,5e4,1,1);return}
    p.set(m.x-s.x,m.z-s.z,m.rx,m.rz);uniforms.seeds.value.setComponent(i,m.seed);
   });
-  uniforms.anchorUV.value.set(s.x%10000,s.z%10000);
+  uniforms.anchorUV.value.copy(travel);
+  const shore=FW.shore(s.x,s.z);
+  const quality=uniforms.detail.value;
+  surface.geometry=grids[under?0:Math.min(3,quality+(shore<135?1:0))];
   uniforms.reefOffset.value.set(s.x%32,s.z%32);
   const sheltered=.61+.39*Math.min(1,FW.shore(s.x,s.z)/1100);
   const L=[38,21,11.7,6.2,3.9,2.08,1.3],A=[.242,.156,.084,.048,.033,.017,.009],D=[.14,-.57,.47,-.8,.08,.89,-.31];
   for(let i=0;i<7;i++){
    const k=Math.PI*2/L[i],x=-Math.sin(wind+D[i])*k,z=Math.cos(wind+D[i])*k;
-   const reset=!(Math.abs(t-oldT)<1&&Math.hypot(s.x-oldX,s.z-oldZ)<40)||s!==prior;
-   const phase=reset?s.x*x+s.z*z-t*Math.sqrt(9.81*k)+i*13.4:
-     waves[i].w+(s.x-oldX)*x+(s.z-oldZ)*z-(t-oldT)*Math.sqrt(9.81*k);
+   const phase=discontinuity?s.x*x+s.z*z-t*Math.sqrt(9.81*k)+i*13.4:
+     waves[i].w+moveX*x+moveZ*z-elapsed*Math.sqrt(9.81*k);
    waves[i].set(x,z,A[i]*sea*sheltered,phase%(2*Math.PI));
   }
   oldX=s.x;oldZ=s.z;oldT=t;prior=s;
   const fx=dir.x,fz=dir.y;
-  boat.position.y=.46*h(0,0)+.27*(h(fx*3,fz*3)+h(-fx*3,-fz*3));
-  let pitch=Math.atan((h(fx*4,fz*4)-h(-fx*4,-fz*4))/8);
-  let roll=Math.atan((h(-fz*1.6,fx*1.6)-h(fz*1.6,-fx*1.6))/3.2);
-  boat.rotation.set(pitch,-s.heading,roll-s.heel,'YXZ');
+  // Sample the displacement along the waterplane. Wavelets shorter than
+  // the beam have little leverage. Smooth the three axes independently.
+  const waterplane=(x,z)=>.5*h(x,z)+.25*(h(x+fz*1.16,z-fx*1.16)+h(x-fz*1.16,z+fx*1.16));
+  const bow=waterplane(fx*3.72,fz*3.72),stern=waterplane(-fx*3.72,-fz*3.72);
+  const heave=.48*waterplane(0,0)+.265*bow+.255*stern;
+  const pitch=Math.atan((bow-stern)/7.44);
+  const beam=(x,z)=>.41*h(x,z)+.295*(h(x+fx*2.17,z+fz*2.17)+h(x-fx*2.17,z-fz*2.17));
+  const roll=Math.atan((beam(-fz*1.55,fx*1.55)-beam(fz*1.55,-fx*1.55))/3.10);
+  const response=k=>discontinuity?1:1-Math.exp(-elapsed*k);
+  motion.x+=(pitch-motion.x)*response(6.56);
+  motion.y+=(heave-motion.y)*response(9.35);
+  motion.z+=(roll-s.heel-motion.z)*response(4.28);
+  boat.position.y=motion.y;
+  boat.rotation.set(motion.x,-s.heading,motion.z,'YXZ');
   boat.updateMatrixWorld(true);uniforms.invBoat.value.copy(boat.matrixWorld).invert();
  }
  function reflect(renderer,camera,sky,quality,frame,force){
   if(quality===0||camera.position.y<.09){uniforms.mirrorActive.value=0;return}
   if(!force&&frame-last<(quality===1?3:quality===2?2:1))return;
-  last=frame;const width=[0,576,900,1280][quality];mirror.setSize(width,Math.round(width/camera.aspect));
+  last=frame;const width=[0,704,1000,1408][quality];mirror.setSize(width,Math.round(width/camera.aspect));
   reflected.position.copy(camera.position);reflected.position.y*=-1;
   camera.getWorldDirection(target);target.y*=-1;target.add(reflected.position);
   up.set(0,1,0).applyQuaternion(camera.quaternion);up.y*=-1;
   reflected.up.copy(up);reflected.lookAt(target);reflected.projectionMatrix.copy(camera.projectionMatrix);
+  // Pad the planar reflection. Perturbed normals can now sample beyond
+  // the visible viewport without erasing the reflected coast at the edges.
+  reflected.projectionMatrix.elements[0]*=.872;
+  reflected.projectionMatrix.elements[5]*=.872;
   reflected.updateMatrixWorld(true);
   // Clip the reflection pass on the waterline. Without this oblique near
   // plane a low camera on a beach sees the submerged underside of the island.

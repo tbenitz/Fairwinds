@@ -15,6 +15,18 @@ function makeDiving(scene){
  context.putImageData(data,0,0);
  const grains=new T.CanvasTexture(noise);grains.wrapS=grains.wrapT=T.RepeatWrapping;
  u.grains={value:grains};
+ const haze=new T.Mesh(new T.SphereGeometry(31,24,14),new T.ShaderMaterial({
+  depthWrite:false,toneMapped:false,side:T.BackSide,uniforms:u,
+  vertexShader:`varying vec3 sight;
+   void main(){sight=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`,
+  fragmentShader:window.diveGLSL+`varying vec3 sight;
+   uniform vec3 sunDir;uniform float clock,light;
+   void main(){
+    gl_FragColor=vec4(pow(max(vec3(.0),light*waterColumn(normalize(sight),sunDir,clock)),vec3(2.2)),1.);
+    #include <colorspace_fragment>
+   }`
+ }));
+ haze.frustumCulled=false;haze.renderOrder=100;root.add(haze);
  function material(type){
   return new T.ShaderMaterial({toneMapped:false,side:T.DoubleSide,uniforms:u,defines:{[type]:1},
    vertexShader:`
@@ -43,8 +55,17 @@ function makeDiving(scene){
        xyz=(instanceMatrix*vec4(pos,1.)).xyz;
       #else
        vec3 center=instanceMatrix[3].xyz;
+       #ifdef ANTLER
+        float size=fract(sin(dot(center.xz,vec2(1.45,3.13)))*356.);
+        float taper=1.-.48*size;
+        pos.y*=taper;
+        pos.xz*=1.+.47*size;
+        pos.x+=.115*pos.y*sin(17.*loc.z+center.x);
+        pos.z+=.117*pos.y*sin(22.*loc.x+center.z);
+       #endif
        vec2 rel=mod(center.xz-offset-cameraPosition.xz+16.,32.)-16.;
        float dist=length(rel);
+       if(dist>=15.9){gl_Position=vec4(0.,0.,2.,1.);return;}
        edge=1.-smoothstep(11.5,15.9,dist);
        #ifdef PLANT
         pos.x+=.16*sin(clock*1.7+center.z*2.)*pos.y*pos.y;
@@ -57,7 +78,7 @@ function makeDiving(scene){
      #endif
      gl_Position=projectionMatrix*viewMatrix*vec4(xyz,1.);
     }`,
-   fragmentShader:`
+   fragmentShader:window.diveGLSL+`
     varying vec3 xyz,norm,tint,loc;
     varying float edge,tag;
     uniform sampler2D reefMap,grains;
@@ -76,14 +97,16 @@ function makeDiving(scene){
      vec2 grid=mod(p,32.)*6.283185/32.*24.+xyz.y*sunDir.xz*.88;
      vec2 q=grid+.85*sin(grid.yx*1.5+causticT)+.48*sin(grid.yx*2.75-causticT);
      float f=sin(q.x+causticT)+sin(q.y-causticT)+sin(.77*q.x-q.y+.68*causticT);
-     float pool=.23*exp(-abs(f)*4.4)+.065*sin(q.x+q.y);
+     float pool=.34*exp(-abs(f)*5.3)+.041*sin(q.x+q.y);
+     float shadow=texture2D(reefMap,(p+sunDir.xz*.46)/32.,1.85).a;
      float depth=bedDepth+xyz.y;
      #ifdef FLOOR
       vec4 patchColor=texture2D(reefMap,p/32.);
       float rip=sin(31.5*p.y+8.*p.x+3.2*sin(p.x*2.2)+cos(p.y*3.9))*.048;
       float grain=(texture2D(grains,p*.85).g-.5)*.18;
       color+=grain+rip+.083*(pattern(p*.42)-.5);
-      color=mix(color,patchColor.rgb*.69,patchColor.a);
+      color=mix(color,patchColor.rgb*.78,patchColor.a);
+      color*=1.-.47*shadow;
       color*=.92+.09*sin(.78*p.x+sin(.93*p.y));
       color*=.96-.45*exp(-.082*dot(xyz.xz,xyz.xz));
      #endif
@@ -91,13 +114,14 @@ function makeDiving(scene){
       vec2 st=p+xyz.y*vec2(.44,.67);
       float g=pattern(st*2.8),v=pattern(st*11.8);
       float ridges=sin(29.*pattern(.9*st)+3.*g);
-      float tone=.52+.72*g+.37*v+.21*ridges;
+      float crust=pattern(st*18.5+vec2(.2,1.));
+      float tone=.45+.73*g+.31*v+.26*ridges+.38*crust;
       color*=tone*(.34+.89*smoothstep(.0,.64,depth))*(.76+.45*max(0.,dot(N,sunDir)));
       color+=.095*smoothstep(.54,.89,loc.y);
      #endif
      #if defined(PLANT) || defined(ANTLER)
-      color*=.54+.69*max(0.,loc.y)+.16*abs(dot(N,sunDir));
-      color+=vec3(.22,.18,.11)*smoothstep(.72,1.,loc.y);
+      color*=.35+.81*max(0.,loc.y)+.25*abs(dot(N,sunDir));
+      color+=vec3(.28,.24,.163)*smoothstep(.69,.97,loc.y);
      #endif
      #ifdef SHOAL
       if(tag>.67){
@@ -129,7 +153,7 @@ function makeDiving(scene){
      vec3 medium=mix(vec3(.014,.307,.384),vec3(.12,.69,.76),smoothstep(-9.,0.,xyz.y));
      color=mix(color,medium,vec3(1.)-exp(-d*vec3(.157,.091,.085)));
      color+=vec3(.14,.52,.62)*shafts*distanceTint;
-     color=mix(color,vec3(.075,.442,.477),smoothstep(12.,24.,d));
+     color=mix(color,waterColumn(-eye/d,sunDir,clock),smoothstep(5.,17.,d)*.94+.06*distanceTint);
      color*=light;
      gl_FragColor=vec4(pow(max(color,vec3(0.)),vec3(2.2)),1.);
      #include <colorspace_fragment>
@@ -153,7 +177,7 @@ function makeDiving(scene){
   pt.setXYZ(i,x*m,y*m,z*m);
  }
  rock.computeVertexNormals();
- const palette=[0x777446,0x997558,0x4e674c,0x807147,0x8b7755,0x53392a];
+ const palette=[0x806948,0x997558,0x4e674c,0x807147,0x8b7755,0x53392a];
  instances(rock,'BOULDER',list.length,i=>{
   const [x,z,w,h,k,a]=list[i];
   obj.position.set(x,-.089,z);obj.rotation.set(.13*r(),-a,.15*r());
@@ -165,7 +189,7 @@ function makeDiving(scene){
   function stem(x,y,z,a,b,c,rad){
    let start=xyz.length/3,N=grass?2:4;
    for(let j=0;j<2;j++)for(let k=0;k<N;k++){
-    const dy=rad*(j?.52:1),u=k*tau/N;
+    const dy=rad*(j?(grass?.13:.56):1),u=k*tau/N;
     xyz.push((j?a:x)+cos(u)*dy,j?b:y,(j?c:z)+sin(u)*dy);
    }
    for(let k=0;k<(grass?1:N);k++){
@@ -173,18 +197,20 @@ function makeDiving(scene){
     idx.push(e,f,e+N,e+N,f,f+N);
    }
   }
-  const count=grass?22:9;
+  const count=grass?20:8;
   for(let i=0;i<count;i++){
    const u=tau*i/count,w=r()*.42,dx=Math.cos(u),dz=Math.sin(u),h=.37+r()*.54;
    if(grass){
     const x=w*dx,z=w*dz;
-    stem(x,0,z,x+.12+dx*.23,h,z+.19*dz,.028);
+    stem(x,0,z,x+.12+dx*.23,h,z+.19*dz,.025);
    }else{
     const x=.54*dx*h,z=.54*dz*h;
-    stem(0,.02,0,x,.61*h,z,.065);
+    stem(0,.02,0,x,.5*h,z,.072);
     for(let j=-1;j<=1;j++){
      const a=u+j*1.31;
-     stem(x,.61*h,z,x+.18*cos(a),h+.16*r(),z+.18*sin(a),.04);
+     const px=x+.18*cos(a),py=h*.85+.16*r(),pz=z+.18*sin(a);
+     stem(x,.5*h,z,px,py,pz,.045);
+     for(let f of [-1,1])stem(px,py,pz,px+cos(a+f)*.087,py+.145+.09*sin(u*19.),pz+.096*sin(a+f),.024);
     }
    }
   }
@@ -195,7 +221,7 @@ function makeDiving(scene){
   instances(growth(grass),grass?'PLANT':'ANTLER',colonies.length,i=>{
    const [x,z,w,h,k,a]=colonies[i],m=grass?.32+.32*r():.31+w*.21;
    obj.position.set(x+(grass?.57*w:0),grass?-.09:.207*h,z);obj.rotation.set(0,a,0);obj.scale.set(m,m*1.35,m);
-   tint.setHex(grass?0x628037:[0xf2884a,0xfbc372,0xe97398,0xb68163][k%4],T.NoColorSpace);
+   tint.setHex(grass?0x628037:[0xd68354,0xe7b478,0xd06275,0xa66c4a][k%4],T.NoColorSpace);
   });
  }
  // A tapered body with a narrow peduncle, forked caudal fin and dorsal rays.
@@ -225,6 +251,7 @@ function makeDiving(scene){
  const dust=new T.Points(particles,new T.PointsMaterial({color:0xbbedd9,size:.009,transparent:true,opacity:.26,depthWrite:false}));
  root.add(dust);
  function update(t,s,cam,day){
+  haze.position.copy(cam.position);
   const d=Math.max(4.16,FW.depth(s.x,s.z));
   u.bedDepth.value=d;u.light.value=.09+day*(.97-s.weather.rain*.56);u.clock.value=t;
   u.sunDir.value.fromArray(FW.sky(s).sun);u.offset.value.set(s.x%M,s.z%M);

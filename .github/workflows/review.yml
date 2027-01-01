@@ -35,7 +35,7 @@ jobs:
         run: |
           for file in index.html vendor/three.js vendor/THREE-LICENSE.txt quality/review.html; do test -s "$file"; done
           for file in src/*.js shaders/*.js tests/*.cjs quality/*.js tools/*.cjs; do node --check "$file"; done
-          node --test tests/simulation.cjs tests/surf.cjs
+          node --test tests/simulation.cjs tests/surf.cjs tests/motion.cjs
       - name: Install isolated browser test tools
         run: |
           npm install --prefix "$RUNNER_TEMP/fw-tools" --no-fund --no-audit --no-package-lock playwright@1.62.1

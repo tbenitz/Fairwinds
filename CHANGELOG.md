@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 · 2027-01-01
+
+- Stabilized the moving sails and fast-travel wave motion. Added a damped response to swell and an independent waterline camera.
+- Revised cloud lighting, shore reflections, water clarity, underwater scattering, coral, coastal sands and moonlit scenes. Retained the morning fog treatment.
+- Added deck grain, cabinet veneers, interior trim and softer contact shading. Reduced offshore geometry and staggered shadow and reflection updates.
+- Added prior-release comparisons for every scene, camera-specific review prompts and independent timing samples for each view.
+
 ## 0.2.0 · 2027-01-01
 
 - Added signed distance fields for shore break and changing 3D cloud banks.

@@ -75,6 +75,7 @@ async function start(){
  const world=new World($('water'));
  let samples=[],last=0,hudAt=0,resizeAt=0,lastSave=0,lastChart=0;
  const app=window.app={s:FW.create(),world,t:1,paused:false,sound:false,perf:false,adaptive:true,page:'',store,download,ready:false,
+  resetTiming(){samples.length=0;last=0},
   stats(){
    const avg=samples.reduce((a,b)=>a+b,0)/(samples.length||1),sorted=[...samples].sort((a,b)=>a-b);
    return {...world.stats(),fps:avg?+(1000/avg).toFixed(1):0,frameMs:+avg.toFixed(2),p95Ms:+(sorted[Math.floor(samples.length*.95)]||0).toFixed(2),samples:samples.length};
@@ -103,7 +104,7 @@ async function start(){
   if(document.hidden||app.testing){last=0;requestAnimationFrame(loop);return}
   const elapsed=last?Math.max(0,now-last):0;last=now;
   const dt=Math.min(1,elapsed*.001);
-  if(elapsed>0&&app.page!=="chart"){
+  if(elapsed>0&&app.page!=="chart"&&(app.page!=="review"||app.animateReview&&$('capture').hidden)){
    samples.push(elapsed);if(samples.length>110)samples.shift()
   }
   const review=app.page==='review',s=app.s;
@@ -114,7 +115,7 @@ async function start(){
    const before=s.rate;
    FW.step(s,dt);
    app.t+=dt*Math.min(2.4,Math.sqrt(before));
-  }else if(review&&app.animateReview){app.t+=dt;if(s.reviewPassage)FW.step(s,dt)}
+  }else if(review&&app.animateReview&&$('capture').hidden){app.t+=dt;if(s.reviewPassage)FW.step(s,dt)}
   if(now-hudAt>=180){
    app.hud();hudAt=now;
    app.audio?.update(s,world.opt.view,app.paused||review,app.t)
@@ -122,13 +123,14 @@ async function start(){
   if(now-resizeAt>3000&&samples.length>=28&&!review&&app.adaptive){
    const avg=samples.slice(-28).reduce((a,b)=>a+b)/28;
    const old=world.opt.scale;
-   world.opt.scale=avg>40?Math.max(.61,old-.09):avg<22?Math.min(1,old+.04):old;
+   world.opt.scale=avg>34.5?Math.max(.64,old-.075):avg<21.5?Math.min(1,old+.04):old;
    if(old!==world.opt.scale)world.resize();
    resizeAt=now
   }
   if(!review&&now-lastSave>15000){app.save('auto').catch(()=>{});lastSave=now}
   if(app.page!=="chart"||now-lastChart>=750){
-   world.render(s,app.t);lastChart=now
+   if(!review||app.animateReview&&$('capture').hidden||world.needsDraw())world.render(s,app.t);
+   lastChart=now
   }
   requestAnimationFrame(loop)
  }

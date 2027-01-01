@@ -117,7 +117,7 @@ vec3 skyColor(vec3 v){
  float h=max(0.,v.y);
  float muc=max(dot(v,sun),0.);
  float lum=pow(muc,8.);
- vec3 zenith=mix(vec3(.015,.032,.071),vec3(.045,.334,.677),day);
+ vec3 zenith=mix(vec3(.027,.046,.100),vec3(.045,.334,.677),day);
  zenith+=vec3(.095,.07,.043)*dusk+moonLight*.055;
  vec3 c=mix(zenith,haze,exp(-h*3.9));
  c+=vec3(.12,.16,.20)*smoothstep(.01,.63,h)*day;
@@ -151,11 +151,113 @@ float cloudShade(vec2 localPosition){
 `;
 window.makeSky=uniforms=>{
  uniforms.cumulus={value:makeBank()};
+ // A small guard band permits reprojecting the same world directions while
+ // the yacht heels. Only the volume is sampled at reduced resolution.
+ const cloudTarget=new T.WebGLRenderTarget(1,1,{depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+ const cloudView=new T.Matrix4(),basis=new T.Matrix4(),spread=new T.Vector2();
+ Object.assign(uniforms,{cloudImage:{value:cloudTarget.texture},cloudView:{value:cloudView},basis:{value:basis},spread:{value:spread}});
+ const volumeScene=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,2);
+ // Keep the render target itself out of the generating pass.
+ const volumeUniforms={...uniforms};delete volumeUniforms.cloudImage;
+ const volume=new T.ShaderMaterial({depthTest:false,depthWrite:false,toneMapped:false,uniforms:volumeUniforms,
+ vertexShader:`varying vec3 dir;
+ uniform mat4 basis;
+ uniform vec2 spread;
+ void main(){
+  dir=mat3(basis)*vec3(position.xy*spread,-1.);
+  gl_Position=vec4(position.xy,0.,1.);
+ }`,
+ fragmentShader:window.airGLSL+`
+ varying vec3 dir;
+ uniform float detail;
+ void main(){
+  vec3 v=normalize(dir);
+  if(v.y<.014){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  float y=sqrt(v.y*v.y+.00035);
+  float start=.019/y,finish=min(1.14,.151/y);
+  if(start>=finish){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  vec3 source=mix(sun,moon,night);
+  float silver=pow(sat(dot(v,source)),9.);
+  vec3 light=day*vec3(1.06,1.032,1.)+dusk*vec3(.814,.373,.182)+night*vec3(.102,.131,.186)+vec3(.103,.127,.184)*moonLight;
+  vec3 shade=day*vec3(.271,.379,.523)+dusk*vec3(.255,.137,.169)+night*vec3(.026,.054,.088)+.049*moonLight;
+  light*=1.-.43*rain;shade*=1.-.37*rain;
+  float count=detail<.5?25.:(detail<1.5?39.:(detail<2.5?50.:64.));
+  float rnd=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  // A continuous integral over a single volume. Perturb the cloud material,
+  // never the sightline. This removes the repeated contours on the skyline.
+  float ds=min(.181,finish-start)/count;
+  float ray=start;
+  vec3 sum=vec3(0.);
+  float trans=1.;
+  vec3 evolution=vec3(.00145,-.00137,-.0056)*time;
+  vec3 offset=source.xzy*vec3(.015,.015,.094);
+  for(int i=0;i<64;i++){
+   if(float(i)>=count||trans<.013||ray>finish)break;
+   float stepLen=min(finish-ray,ds*(.87+1.27*(ray-start)));
+   float t=ray+stepLen*(.382+.236*fract(float(i)*.381966+rnd));
+   float h=t*y/.16;
+   vec3 p=vec3(drift+v.xz*t,h);
+   // Wind shear bends the top of a tower relative to its moist base.
+   p.xy+=vec2(-.018,.011)*(h-.34)*(h+.56);
+   vec3 b=bank(p);
+   float f=bankCore(b,h);
+   if(f<-.215){ray+=max(stepLen,-f*.073);continue;}
+   vec3 ed=bank(vec3(p.xy*2.73+vec2(-.154,.099)*h+p.yx*vec2(.62,-.62),h*.82)+evolution);
+   float micro=bank(vec3(p.xy*7.27+vec2(p.z*.19,-p.z*.35),h*1.36)+evolution*1.82).g;
+   float a=f+.31*(ed.g-.5)+.174*(b.b-.5)+.132*(ed.b-.5)+.133*(micro-.5);
+   float thick=smoothstep(-.041,.112,a);
+   if(thick>.001){
+    float toward=bankCore(bank(p+offset),h+offset.z);
+    float further=bankCore(bank(p+offset*2.39),h+2.39*offset.z);
+    float visibility=exp(-2.92*max(0.,toward+.037)-1.81*max(0.,further+.008));
+    float rim=1.-smoothstep(-.11,.185,toward);
+    float skyLight=.077+.536*h+.123*(1.-thick);
+    float illumination=sat(skyLight+.37*visibility+.20*rim+.45*(a-toward)+.41*(ed.g-.5)+.16*(micro-.5)-.069*rain);
+    vec3 radiance=mix(shade,light,illumination);
+    radiance+=light*silver*(.17+.41*rim)*(.24+.76*visibility)+flash;
+    float alpha=1.-exp(-thick*stepLen*117.);
+    float extinction=alpha*trans;
+    float mist=smoothstep(.27,1.13,t)*.86;
+    sum+=extinction*mix(radiance,haze,mist);
+    trans-=extinction;
+   }
+   ray+=stepLen;
+  }
+  float cover=smoothstep(.018,.102,v.y)*(1.-.73*fog);
+  // Pack extra headroom for forward scatter at sunset.
+  gl_FragColor=vec4(sum*cover*.70,mix(1.,trans,cover));
+ }`});
+ const quad=new T.Mesh(new T.PlaneGeometry(2,2),volume);quad.frustumCulled=false;volumeScene.add(quad);
+ let then=-100,prevFov=0,prevAspect=0,prevQuality=0;
+ const oldRotation=new T.Quaternion();
+ function prepare(renderer,camera,force){
+  const time=uniforms.time.value,q=uniforms.detail.value;
+  if(uniforms.fog.value>.55){then=-100;return;}
+  // The projector is anchored to the world and independent of camera roll.
+  const difference=1-Math.abs(oldRotation.dot(camera.quaternion));
+  const shortSide=Math.min(1,camera.aspect);
+  if(!force&&time>=then&&time-then<[.144,.082,.051,.032][q]&&
+    difference<.000051*shortSide*shortSide&&prevFov===camera.fov&&prevAspect===camera.aspect&&q===prevQuality)return;
+  then=time;prevFov=camera.fov;prevAspect=camera.aspect;prevQuality=q;
+  const width=renderer.domElement.width,height=renderer.domElement.height;
+  const scale=Math.min([.49,.61,.78,1][q],[584,988,1540,2400][q]/Math.max(width,height));
+  cloudTarget.setSize(Math.max(2,Math.round(width*scale)),Math.max(2,Math.round(height*scale)));
+  oldRotation.copy(camera.quaternion);
+  basis.makeRotationFromQuaternion(camera.quaternion);
+  spread.set(camera.aspect,1).multiplyScalar(1.115*Math.tan(camera.fov*Math.PI/360));
+  cloudView.copy(basis).transpose();
+  const last=renderer.getRenderTarget();
+  renderer.setRenderTarget(cloudTarget);renderer.render(volumeScene,ortho);renderer.setRenderTarget(last);
+ }
+
  const m=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,toneMapped:false,uniforms,
  vertexShader:`varying vec3 sight;
  void main(){sight=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`,
  fragmentShader:window.airGLSL+`
  varying vec3 sight;
+ uniform sampler2D cloudImage;
+ uniform vec2 spread;
+ uniform mat4 cloudView;
  uniform float detail;
  float hash(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+31.32);return fract((q.x+q.y)*q.z);}
  vec3 clouds(vec3 rd,vec3 col){
@@ -235,12 +337,29 @@ window.makeSky=uniforms=>{
    }
    float r=distance(v,sun);
    c+=vec3(1.,.77,.46)*(1.-smoothstep(.008,.012,r)+.42*exp(-r*22.)+.22*exp(-r*4.4))*(1.-rain);
-   c=clouds(v,c);
+   // Preserve the fine, veiled appearance in heavy morning fog.
+   if(fog>.55)c=clouds(v,c);
+   else{
+    vec3 view=mat3(cloudView)*v;
+    vec2 st=.5+.5*view.xy/(-view.z*spread);
+    vec2 d=vec2(.54)/vec2(textureSize(cloudImage,0));
+    vec4 vol=(texture2D(cloudImage,st+d)+texture2D(cloudImage,st-d)
+     +texture2D(cloudImage,st+vec2(d.x,-d.y))+texture2D(cloudImage,st+vec2(-d.x,d.y)))*.25;
+    // Thin filaments use world directions so turning the camera keeps them stable.
+    vec2 projected=v.xz/(1.+v.y)+drift*1.43;
+    float edge=4.*vol.a*(1.-vol.a);
+    float warp=noise(projected*1.67+.00051*time)-.5;
+    float filigree=noise(projected*5.38+.12*warp+vec2(.00032,-.00142)*time)-.5;
+    float wisps=warp*.76+filigree*.57+(noise(projected*16.27-.011*time)-.5)*.24;
+    vec3 mixed=c*vol.a+vol.rgb/.70;
+    c=mixed+(vec3(1.,.98,.96)*day-c)*edge*wisps*.58
+      +(1.-vol.a)*day*(.15*warp+.065*filigree);
+   }
   }
   gl_FragColor=vec4(displayToLinear(c),1.);
   #include <colorspace_fragment>
  }`});
- let sky=new T.Mesh(new T.SphereGeometry(4500,48,24),m);sky.frustumCulled=false;sky.renderOrder=100;
+ let sky=new T.Mesh(new T.SphereGeometry(4500,48,24),m);sky.frustumCulled=false;sky.renderOrder=100;sky.prepare=prepare;
  return sky;
 };
 })();
